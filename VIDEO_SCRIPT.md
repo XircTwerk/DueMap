@@ -4,11 +4,11 @@
 
 **Recording setup** Open the live demo in a fresh browser window. Keep the default extraction mode selected. Use the fictional sample and the prepared text below. [Open the live demo](https://duemap.vercel.app).
 
-## 0:00–0:18 · The problem
+## 0:00–0:18 · The clash
 
-**On screen** Start at the DueMap landing screen. Briefly show the syllabus entry form.
+**On screen** Open the planner and select **Try a sample** immediately. Point to the two midterms on the same date, then the position paper due the next day.
 
-> One syllabus is easy to check. Across three courses, a midterm, a paper, and a project can pile up before you realize they share a week. DueMap turns those separate schedules into one plan.
+> Two midterms on the same day. A paper worth twenty percent due the next. These dates come from three different syllabi. DueMap puts the clash in one view, early enough to change the plan.
 
 ## 0:18–0:41 · One-click weekly plan
 
@@ -22,11 +22,11 @@
 
 > Do this tonight ranks unfinished work by how soon it’s due and how big it is. If I finish one item, it drops out of the ranking so the next one can move up. The browser remembers my checkmark when I reload.
 
-## 1:04–1:26 · Spot a clash
+## 1:04–1:26 · Correct a deadline
 
-**On screen** Show **Clash warnings** for the fourth sample week. Highlight the two same-day midterms and the position paper due the next day.
+**On screen** Open the first clash, edit the position paper, and change its date to the same weekday one week later. Return to **Clash warnings** to show that only the two midterms remain in the first clash.
 
-> Here’s what the individual syllabi hide. Data Visualization and Systems Design put their midterms on the same day, and Writing Studio has a position paper due the day after. Seeing that week together makes it easier to start the paper earlier.
+> If the syllabus changes, I can edit a date or grade weight right here. I’ll move this paper one week later. The weekly plan and tonight’s priorities update. The clash now shows just the two midterms.
 
 ## 1:26–1:52 · Import a new syllabus
 

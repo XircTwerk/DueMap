@@ -1,6 +1,6 @@
 # DueMap roadmap
 
-**Current milestone** M4 complete · Ready for Devpost submission
+**Current milestone** M4 complete · Final Devpost review
 
 ## M0 · Scaffold and deploy
 
@@ -33,3 +33,4 @@
 - [x] Polish the mobile experience and demo walkthrough.
 - [x] Write `SUBMISSION.md` for the GenHacks Devpost entry.
 - [x] Write `VIDEO_SCRIPT.md` for a 2–3 minute demo.
+- [x] Add deadline corrections, verify the responsive planner, and test four additional fictional schedules.

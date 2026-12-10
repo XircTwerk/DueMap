@@ -1,4 +1,4 @@
-import { addCalendarDays, calendarKey, mondayOf, parseCalendarDate } from './calendar'
+import { addCalendarDays, calendarKey, mondayOf, parseCalendarDate, wholeWeeksFromMonday } from './calendar'
 import type { Deadline } from './parser'
 
 export interface Course {
@@ -12,6 +12,29 @@ export interface Course {
 export interface PlanState {
   courses: Course[]
   completed: string[]
+}
+
+export type DeadlineChanges = Partial<Pick<Deadline, 'date' | 'weight'>>
+
+export function reviseDeadline(plan: PlanState, item: Deadline, changes: DeadlineChanges): PlanState {
+  return {
+    ...plan,
+    courses: plan.courses.map((course) => {
+      if (course.id !== item.courseId) return course
+      const termStart = parseCalendarDate(course.termStart)
+      return {
+        ...course,
+        items: course.items.map((current) => {
+          if (current.id !== item.id) return current
+          const updated = { ...current, ...changes }
+          if (updated.date === current.date) return updated
+          const due = updated.date && parseCalendarDate(updated.date)
+          updated.week = due && termStart && due >= termStart ? wholeWeeksFromMonday(due, termStart) + 1 : null
+          return updated
+        }),
+      }
+    }),
+  }
 }
 
 interface CalendarWeek {

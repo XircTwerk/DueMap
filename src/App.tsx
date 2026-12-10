@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
+import DeadlineEditor from './DeadlineEditor'
 import PlanInsights from './PlanInsights'
 import { MAX_AI_CHARACTERS } from './lib/ai-contract'
 import { addCalendarDays, calendarKey, mondayOf } from './lib/calendar'
@@ -15,8 +16,8 @@ import { mergeDeadlines } from './lib/merge-deadlines'
 import { checkAiAvailability, extractWithAi } from './lib/optional-ai'
 import { parseSyllabus } from './lib/parser'
 import type { Deadline } from './lib/parser'
-import { editStoredPlan, groupByWeek, loadPlan, subscribeToPlan } from './lib/planner'
-import type { Course, PlanState } from './lib/planner'
+import { editStoredPlan, groupByWeek, loadPlan, reviseDeadline, subscribeToPlan } from './lib/planner'
+import type { Course, DeadlineChanges, PlanState } from './lib/planner'
 
 const kindLabels = { assignment: 'Assignment', exam: 'Exam', quiz: 'Quiz', project: 'Project' }
 
@@ -61,6 +62,7 @@ function DeadlineRow({
   anchorId,
   completed,
   onToggle,
+  onEdit,
 }: {
   item: Deadline
   course: Course
@@ -68,6 +70,7 @@ function DeadlineRow({
   anchorId: string
   completed: boolean
   onToggle: (checked: boolean) => void
+  onEdit: () => void
 }) {
   const date = item.date ? calendarDate(item.date) : null
 
@@ -98,6 +101,7 @@ function DeadlineRow({
       <div className="deadline-meta">
         <span className={`kind kind--${item.kind}`}>{kindLabels[item.kind]}</span>
         {item.weight !== null && <span className="weight" title="Share of the course grade">{item.weight}%</span>}
+        <button className="quiet-button deadline-edit" type="button" id={`${anchorId}-edit`} aria-label={`Edit ${item.title}, ${course.name}`} onClick={onEdit}>Edit</button>
       </div>
     </li>
   )
@@ -119,9 +123,11 @@ export default function App() {
   const [formError, setFormError] = useState('')
   const [sampleError, setSampleError] = useState('')
   const [storageError, setStorageError] = useState(false)
+  const [pendingWrites, setPendingWrites] = useState(0)
   const [announcement, setAnnouncement] = useState('')
   const [exportNotice, setExportNotice] = useState('')
   const [today, setToday] = useState(localCalendarDay)
+  const [editing, setEditing] = useState<{ item: Deadline; course: string } | null>(null)
   const importHeading = useRef<HTMLHeadingElement>(null)
   const planHeading = useRef<HTMLHeadingElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
@@ -138,6 +144,8 @@ export default function App() {
   const unscheduled = items.filter((item) => !datedIds.has(item.id))
   const completed = new Set(plan.completed)
   const done = items.filter((item) => completed.has(item.id)).length
+  const currentMonday = mondayOf(calendarDate(today))
+  const currentWeek = calendarKey(currentMonday)
   const sampleLoaded = SAMPLE_COURSES.every(({ name }) => courseById.has(`sample:${name}`))
   useEffect(() => {
     const refreshDay = () => setToday(localCalendarDay())
@@ -169,10 +177,15 @@ export default function App() {
   }
 
   async function updatePlan(edit: (latest: PlanState) => PlanState) {
-    const { plan: updated, saved } = await editStoredPlan(() => currentPlan.current, edit)
-    currentPlan.current = updated
-    setPlan(withCompletionIntents(updated, pendingChecks.current))
-    setStorageError(!saved)
+    setPendingWrites((count) => count + 1)
+    try {
+      const { plan: updated, saved } = await editStoredPlan(() => currentPlan.current, edit)
+      currentPlan.current = updated
+      setPlan(withCompletionIntents(updated, pendingChecks.current))
+      setStorageError(!saved)
+    } finally {
+      setPendingWrites((count) => count - 1)
+    }
   }
 
   function showImport() {
@@ -196,11 +209,11 @@ export default function App() {
         if (!course.items.length) throw new Error('The sample could not be read. Please try again.')
         return course
       }))
-      const currentMonday = calendarKey(mondayOf(calendarDate(localCalendarDay())))
+      const sampleWeek = calendarKey(mondayOf(calendarDate(localCalendarDay())))
       await updatePlan((latest) => {
         const existingIds = new Set(latest.courses.map((course) => course.id))
         const existingSample = latest.courses.find((course) => course.id.startsWith('sample:'))
-        const firstMonday = existingSample?.termStart || currentMonday
+        const firstMonday = existingSample?.termStart || sampleWeek
         const additions = courses.filter((course) => !existingIds.has(course.id))
           .map((course) => shiftSample(course, firstMonday))
         return { ...latest, courses: [...latest.courses, ...additions] }
@@ -322,6 +335,20 @@ export default function App() {
     requestAnimationFrame(() => planHeading.current?.focus())
   }
 
+  async function saveDeadline(item: Deadline, changes: DeadlineChanges) {
+    await updatePlan((latest) => reviseDeadline(latest, item, changes))
+    const updated = currentPlan.current.courses.some((course) => course.items.some(({ id }) => id === item.id))
+    setAnnouncement(updated ? `${item.title} updated.` : `${item.title} is no longer in the plan.`)
+  }
+
+  function closeDeadlineEditor(item: Deadline) {
+    setEditing(null)
+    requestAnimationFrame(() => {
+      const target = document.getElementById(`${deadlineId(item.id)}-edit`) ?? planHeading.current
+      target?.focus()
+    })
+  }
+
   function renderDeadline(item: Deadline) {
     const course = courseById.get(item.courseId)
     if (!course) return null
@@ -334,6 +361,7 @@ export default function App() {
         anchorId={deadlineId(item.id)}
         completed={completed.has(item.id)}
         onToggle={(checked) => setItemCompletion(item.id, checked)}
+        onEdit={() => setEditing({ item, course: course.name })}
       />
     )
   }
@@ -364,7 +392,7 @@ export default function App() {
             <ul>
               <li>
                 <button type="button" aria-pressed={activeCourse === null} onClick={() => setActiveCourse(null)}>
-                  <span className="all-courses" aria-hidden="true">▦</span>
+                    <span className="all-courses" aria-hidden="true" />
                   <span>All courses</span>
                   <span className="course-count">{plan.courses.length}</span>
                 </button>
@@ -381,15 +409,20 @@ export default function App() {
             </ul>
           </nav>
         )}
-        <p className="device-note"><span aria-hidden="true" />Local processing by default.</p>
+        {!!plan.courses.length && !storageError && (
+          <p className="device-note" data-saving={pendingWrites > 0}>
+            <span aria-hidden="true" />{pendingWrites > 0 ? 'Saving…' : 'Saved in this browser'}
+          </p>
+        )}
       </aside>
 
       <main className="main" id="main">
         <div className="main-inner">
           <header className="page-head">
             <div>
-              <h1 ref={planHeading} tabIndex={-1}>Your weekly plan<span>.</span></h1>
-              <p>See what’s due across all your classes.</p>
+              <p className="week-stamp"><time dateTime={currentWeek}>{weekRange.formatRange(currentMonday, addCalendarDays(currentMonday, 6))}</time></p>
+              <h1 ref={planHeading} tabIndex={-1}>Your weekly plan.</h1>
+              {!plan.courses.length && <p>See deadlines across all your courses, week by week.</p>}
             </div>
             <button
               className="button sample-button"
@@ -467,7 +500,7 @@ export default function App() {
                   {fileName && <span className="file-name" title={fileName}>{fileName}</span>}
                 </div>
                 <button className="button button-primary" type="submit" disabled={pending !== null}>
-                  {pending === 'ai' ? 'Extracting…' : 'Add to plan'} <span aria-hidden="true">↗</span>
+                  {pending === 'ai' ? 'Extracting…' : 'Add to plan'}
                 </button>
               </div>
             </form>
@@ -475,14 +508,15 @@ export default function App() {
 
           {!plan.courses.length ? (
             <div className="empty-plan">
-              <div className="calendar-mark" aria-hidden="true"><span /><span /><span /><span /></div>
+              <div className="calendar-mark" aria-hidden="true"><span /><span /><span /><span /><span /></div>
               <div>
-                <strong>Your deadlines will appear here by week.</strong>
-                <p>Check off each item as you finish it.</p>
+                <strong>Your deadlines will appear here</strong>
+                <p>Import a syllabus or try the sample to see a week with overlapping deadlines.</p>
               </div>
             </div>
           ) : (
             <section aria-labelledby="deadlines-title" className="plan">
+              <PlanInsights items={items} weeks={weeks} completed={completed} courseNames={courseNames} today={today} deadlineId={deadlineId} />
               <div className="plan-head">
                 <div>
                   <h2 id="deadlines-title">{activeCourse ? courseById.get(activeCourse)?.name : 'All deadlines'}</h2>
@@ -494,7 +528,7 @@ export default function App() {
                 </div>
                 <div className="plan-actions">
                   <button className="button export-button" type="button" disabled={!items.some((item) => item.date !== null)} onClick={exportCalendar}>
-                    <span aria-hidden="true">↓</span> Export calendar
+                    <span className="download-icon" aria-hidden="true">↓</span> Export calendar
                   </button>
                   {activeCourse && courseById.has(activeCourse) && (
                     <button className="quiet-button remove-button" type="button" onClick={() => {
@@ -507,7 +541,7 @@ export default function App() {
               <p className="screen-reader-only" role="status">{exportNotice}</p>
               {visibleCourses.some(({ warnings }) => warnings.length > 0) && (
                 <details className="review-notes">
-                  <summary>Review extraction notes</summary>
+                  <summary>Original extraction notes</summary>
                   <ul>
                     {visibleCourses.filter(({ warnings }) => warnings.length > 0).map((course) => (
                       <li key={course.id}><strong>{course.name}</strong>
@@ -518,12 +552,11 @@ export default function App() {
                 </details>
               )}
 
-              <PlanInsights items={items} weeks={weeks} completed={completed} courseNames={courseNames} today={today} deadlineId={deadlineId} />
               <div className="week-list">
                 {weeks.map((week) => (
-                  <section className="week" key={week.start} id={`week-${week.start}`} tabIndex={-1}>
+                  <section className={`week${week.start === currentWeek ? ' week--current' : ''}`} key={week.start} id={`week-${week.start}`} tabIndex={-1}>
                     <div className="week-head">
-                      <h3>{weekRange.formatRange(calendarDate(week.start), calendarDate(week.end))}</h3>
+                      <h3>{weekRange.formatRange(calendarDate(week.start), calendarDate(week.end))}{week.start === currentWeek && <span>This week</span>}</h3>
                       <span>{week.items.length} {week.items.length === 1 ? 'item' : 'items'}</span>
                     </div>
                     <ul className="deadline-list">{week.items.map(renderDeadline)}</ul>
@@ -540,6 +573,14 @@ export default function App() {
           )}
         </div>
       </main>
+      {editing && (
+        <DeadlineEditor
+          item={editing.item}
+          course={editing.course}
+          onSave={(changes) => saveDeadline(editing.item, changes)}
+          onClose={() => closeDeadlineEditor(editing.item)}
+        />
+      )}
     </div>
   )
 }

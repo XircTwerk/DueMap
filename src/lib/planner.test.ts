@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Deadline } from './parser'
-import { editStoredPlan, groupByWeek, loadPlan, savePlan, subscribeToPlan } from './planner'
+import { editStoredPlan, groupByWeek, loadPlan, reviseDeadline, savePlan, subscribeToPlan } from './planner'
 import type { PlanState } from './planner'
 
 function deadline(id: string, date: string | null, courseId = 'studio', week: number | null = null): Deadline {
@@ -39,6 +39,35 @@ describe('groupByWeek', () => {
     expect(groupByWeek([final, followingWeek], anchors)).toEqual([
       { start: '9999-12-27', end: '9999-12-31', items: [final] },
     ])
+  })
+})
+
+describe('deadline corrections', () => {
+  const original = deadline('Field assignment', null, 'studio', 2)
+  const course = { id: 'studio', name: 'Studio', termStart: '2027-01-11', warnings: [], items: [original] }
+  const plan: PlanState = { courses: [course], completed: [original.id] }
+
+  it('dates a week-only item and preserves its identity and completion', () => {
+    const updated = reviseDeadline(plan, original, { date: '2027-01-25', weight: 24.5 })
+
+    expect(updated.completed).toEqual([original.id])
+    expect(updated.courses[0].items).toEqual([{ ...original, date: '2027-01-25', week: 3, weight: 24.5 }])
+    expect(groupByWeek(updated.courses[0].items)[0].start).toBe('2027-01-25')
+    expect(course.items).toEqual([original])
+  })
+
+  it('preserves a newer date on a weight-only correction and removes stale timing when explicitly cleared', () => {
+    const dated = reviseDeadline(plan, original, { date: '2027-02-01' })
+    const weighted = reviseDeadline(dated, original, { weight: 0 })
+    expect(weighted.courses[0].items[0]).toMatchObject({ date: '2027-02-01', week: 4, weight: 0 })
+
+    const cleared = reviseDeadline(weighted, original, { date: null })
+    expect(cleared.courses[0].items[0]).toMatchObject({ date: null, week: null, weight: 0 })
+  })
+
+  it('does not restore a course removed while its editor was open', () => {
+    const empty = { courses: [], completed: [] }
+    expect(reviseDeadline(empty, original, { date: '2027-02-01' })).toEqual(empty)
   })
 })
 
