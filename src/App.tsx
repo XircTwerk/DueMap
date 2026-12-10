@@ -38,6 +38,18 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
 }
 
+function withCompletionIntents(plan: PlanState, intents: ReadonlyMap<string, { checked: boolean }>): PlanState {
+  if (!intents.size) return plan
+
+  const completed = new Set(plan.completed)
+  for (const [id, { checked }] of intents) {
+    if (!plan.courses.some((course) => course.items.some((item) => item.id === id))) continue
+    if (checked) completed.add(id)
+    else completed.delete(id)
+  }
+  return { ...plan, completed: [...completed] }
+}
+
 function CourseDot({ index }: { index: number }) {
   return <span aria-hidden="true" className={`course-dot course-dot--${index % 5}`} />
 }
@@ -94,6 +106,7 @@ function DeadlineRow({
 export default function App() {
   const [plan, setPlan] = useState(loadPlan)
   const currentPlan = useRef(plan)
+  const pendingChecks = useRef(new Map<string, { checked: boolean }>())
   const [activeCourse, setActiveCourse] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(plan.courses.length === 0)
   const [courseName, setCourseName] = useState('')
@@ -147,7 +160,7 @@ export default function App() {
 
   useEffect(() => subscribeToPlan((latest) => {
     currentPlan.current = latest
-    setPlan(latest)
+    setPlan(withCompletionIntents(latest, pendingChecks.current))
     setActiveCourse((selected) => latest.courses.some((course) => course.id === selected) ? selected : null)
   }), [])
 
@@ -158,7 +171,7 @@ export default function App() {
   async function updatePlan(edit: (latest: PlanState) => PlanState) {
     const { plan: updated, saved } = await editStoredPlan(() => currentPlan.current, edit)
     currentPlan.current = updated
-    setPlan(updated)
+    setPlan(withCompletionIntents(updated, pendingChecks.current))
     setStorageError(!saved)
   }
 
@@ -282,12 +295,16 @@ export default function App() {
   }
 
   function setItemCompletion(id: string, checked: boolean) {
-    void updatePlan((latest) => {
-      if (!latest.courses.some((course) => course.items.some((item) => item.id === id))) return latest
-      const next = new Set(latest.completed)
-      if (checked) next.add(id)
-      else next.delete(id)
-      return { ...latest, completed: [...next] }
+    const intent = { checked }
+    const edit = new Map([[id, intent]])
+    pendingChecks.current.set(id, intent)
+    setPlan(withCompletionIntents(currentPlan.current, pendingChecks.current))
+
+    void updatePlan((latest) => withCompletionIntents(latest, edit)).finally(() => {
+      if (pendingChecks.current.get(id) === intent) {
+        pendingChecks.current.delete(id)
+        setPlan(withCompletionIntents(currentPlan.current, pendingChecks.current))
+      }
     })
   }
 
