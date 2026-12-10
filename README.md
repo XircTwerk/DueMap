@@ -7,8 +7,8 @@ DueMap turns class syllabi into one weekly plan. Paste a syllabus or upload a pl
 1. Select **Try a sample** to load 21 deadlines from three fictional courses. The demo starts in the week you load it.
 2. Open an item from **Do this tonight** and check it off. Reload the page to see the saved checkmark.
 3. Open the fourth sample week from **Clash warnings** for the two same-day midterms and the paper due the following day. Edit the paper’s date to see the clash update.
-4. Use **Hide completed** to focus on unfinished work. Use **Remove sample** to clear the demo courses when you’re ready to import your own.
-5. Select **Export calendar** to download the dated items in the current view. Select **All courses** and show completed work to export the full plan.
+4. Search by title or course, filter by assessment type or date, or select **Hide completed**. Use **Remove sample** to clear the demo courses when you’re ready to plan your own work.
+5. Select **Export calendar** to download the visible dated items. Select **All courses** and clear filters to export the full plan.
 
 [Open the live demo](https://duemap.vercel.app).
 
@@ -34,7 +34,8 @@ The production build goes to `dist/`. For Vercel, import the repository as a Vit
 
 - Vite, React and TypeScript power the planner. PDF.js reads selectable text in the browser and loads only when needed. Recognized schedule tables keep each date, assessment and weight on the same row.
 - The deterministic parser looks for deadline keywords, dates, week numbers and adjacent grade percentages. A first day of term helps resolve yearless dates and course weeks.
-- Calendar weeks run Monday through Sunday. DueMap surfaces original extraction notes and keeps uncertain items visible for review. Edit a date or grade weight to update the weekly plan, tonight's priorities, clashes and calendar export.
+- Calendar weeks run Monday through Sunday. DueMap surfaces original extraction notes and keeps uncertain items visible for review. Edit a deadline’s title, assessment type, date or grade weight to update the plan and its exports.
+- Use **Add a deadline** to add a missing item to an existing course or start a course manually. **Needs a date** shows items whose exact due date is unknown, including items already placed in a course week.
 - The tonight list balances calendar urgency and grade weight. Every ten grade points can move an item about one day up the ranking, capped at four days. It estimates size from item type when weight is missing.
 - A clash requires at least two unfinished major items in a current or upcoming week. A known weight of 20% or more counts as major. An exam or project with no listed weight also counts. Calendar export uses all-day entries for exact dates.
 - Extracted items, corrections and checkmarks are saved in localStorage and sync between open tabs on the same browser. Pasted text stays in browser memory while you edit. DueMap needs no account, database or API key.

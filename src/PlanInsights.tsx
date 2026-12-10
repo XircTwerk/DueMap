@@ -72,7 +72,7 @@ export default function PlanInsights({ items, weeks, completed, courseNames, tod
               </li>
             ))}
           </ul>
-        ) : <p className="insight-empty">No clashes in the current or upcoming weeks.</p>}
+        ) : <p className="insight-empty">No clashes in the current or upcoming weeks in this view.</p>}
       </section>
     </div>
   )

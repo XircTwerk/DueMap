@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Deadline } from './parser'
-import { editStoredPlan, groupByWeek, loadPlan, removePlanEntries, restorePlanEntries, reviseDeadline, savePlan, subscribeToPlan } from './planner'
+import { addPlanDeadline, editStoredPlan, groupByWeek, loadPlan, removePlanEntries, restorePlanEntries, reviseDeadline, savePlan, subscribeToPlan } from './planner'
 import type { PlanState } from './planner'
 
 function deadline(id: string, date: string | null, courseId = 'studio', week: number | null = null): Deadline {
@@ -68,6 +68,20 @@ describe('deadline corrections', () => {
   it('does not restore a course removed while its editor was open', () => {
     const empty = { courses: [], completed: [] }
     expect(reviseDeadline(empty, original, { date: '2027-02-01' })).toEqual(empty)
+  })
+
+  it('adds manual deadlines to the selected course and leaves later retries unchanged', () => {
+    const draft = { ...deadline('Manual deadline', '2027-01-20'), weight: 0 }
+    const updated = addPlanDeadline(plan, draft)
+    expect(updated.courses[0].items).toEqual([original, { ...draft, week: 2 }])
+    expect(addPlanDeadline(updated, draft)).toBe(updated)
+    expect(addPlanDeadline(plan, { ...draft, courseId: 'removed' })).toBe(plan)
+  })
+
+  it('keeps the same completion when a title and assessment type change', () => {
+    const renamed = reviseDeadline(plan, original, { title: 'Field exam', kind: 'exam' })
+    expect(renamed.courses[0].items[0]).toEqual({ ...original, title: 'Field exam', kind: 'exam' })
+    expect(renamed.completed).toEqual([original.id])
   })
 })
 

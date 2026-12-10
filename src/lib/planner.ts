@@ -14,7 +14,25 @@ export interface PlanState {
   completed: string[]
 }
 
-export type DeadlineChanges = Partial<Pick<Deadline, 'date' | 'weight'>>
+export type DeadlineFields = Pick<Deadline, 'title' | 'kind' | 'date' | 'weight'>
+export type DeadlineChanges = Partial<DeadlineFields>
+
+function weekForDate(date: string | null, termStart: string): number | null {
+  const due = date && parseCalendarDate(date)
+  const start = parseCalendarDate(termStart)
+  return due && start && due >= start ? wholeWeeksFromMonday(due, start) + 1 : null
+}
+
+export function addPlanDeadline(plan: PlanState, item: Omit<Deadline, 'week'>): PlanState {
+  const course = plan.courses.find(({ id }) => id === item.courseId)
+  if (!course || course.items.some(({ id }) => id === item.id)) return plan
+
+  const deadline = { ...item, week: weekForDate(item.date, course.termStart) }
+  return {
+    ...plan,
+    courses: plan.courses.map((entry) => entry === course ? { ...course, items: [...course.items, deadline] } : entry),
+  }
+}
 
 export type PlanRemoval = { courseIds: ReadonlySet<string> } | { courseId: string; deadlineId: string }
 
@@ -76,15 +94,13 @@ export function reviseDeadline(plan: PlanState, item: Deadline, changes: Deadlin
     ...plan,
     courses: plan.courses.map((course) => {
       if (course.id !== item.courseId) return course
-      const termStart = parseCalendarDate(course.termStart)
       return {
         ...course,
         items: course.items.map((current) => {
           if (current.id !== item.id) return current
           const updated = { ...current, ...changes }
           if (updated.date === current.date) return updated
-          const due = updated.date && parseCalendarDate(updated.date)
-          updated.week = due && termStart && due >= termStart ? wholeWeeksFromMonday(due, termStart) + 1 : null
+          updated.week = weekForDate(updated.date, course.termStart)
           return updated
         }),
       }
