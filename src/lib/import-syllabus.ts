@@ -1,4 +1,4 @@
-import type { PDFPageProxy } from 'pdfjs-dist'
+import { pageText } from './pdf-layout'
 
 export const MAX_SYLLABUS_CHARACTERS = 250_000
 export const SAMPLE_TERM_START = '2027-01-11'
@@ -12,42 +12,6 @@ export const SAMPLE_COURSES = [
 const MAX_FILE_BYTES = 10 * 1024 * 1024
 const MAX_PDF_PAGES = 100
 const OVERSIZE_TEXT = 'Keep each syllabus at 250,000 characters or fewer.'
-
-type TextContent = Awaited<ReturnType<PDFPageProxy['getTextContent']>>
-
-function pageText(items: TextContent['items']): string {
-  const lines: string[] = []
-  let line = ''
-  let lineY: number | undefined
-  let previousEndX: number | undefined
-
-  for (const item of items) {
-    if (!('str' in item)) continue
-    const { str, transform, height, width, hasEOL } = item
-    const [, , , , x, y] = transform
-
-    // Some PDFs omit explicit breaks between table rows or text blocks.
-    if (lineY !== undefined && Math.abs(y - lineY) > Math.max(2, height * 0.35)) {
-      lines.push(line)
-      line = ''
-    }
-
-    if (line && previousEndX !== undefined && Math.abs(x - previousEndX) > 1.5) line += ' '
-    line += str
-    lineY = y
-    previousEndX = x + width
-
-    if (hasEOL) {
-      lines.push(line)
-      line = ''
-      lineY = undefined
-      previousEndX = undefined
-    }
-  }
-
-  if (line) lines.push(line)
-  return lines.map((row) => row.trim()).filter(Boolean).join('\n')
-}
 
 async function readPdf(file: File): Promise<string> {
   const [pdfjs, worker, bytes] = await Promise.all([

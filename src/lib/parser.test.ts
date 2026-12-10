@@ -78,6 +78,92 @@ describe('parseSyllabus', () => {
     ])
   })
 
+  it.each([
+    'Quiz 2 (5%) and Lab report 1 (20%) are due Jan 21',
+    'Jan 21 | Quiz 2 (5%) and Lab report 1 (20%) due',
+    'Jan 21 | Quiz 2 (5%) / Lab report 1 (20%)',
+    'Jan 21    Quiz 2 (5%)    Lab report 1 (20%)',
+  ])('keeps each grade weight when two items share a date in %s', (row) => {
+    expect(deadlines(row)).toEqual([
+      { title: 'Quiz 2', kind: 'quiz', date: '2027-01-21', week: 2, weight: 5 },
+      { title: 'Lab report 1', kind: 'assignment', date: '2027-01-21', week: 2, weight: 20 },
+    ])
+  })
+
+  it('respects semicolon boundaries and explicitly pending dates', () => {
+    expect(deadlines([
+      'Quiz 1 (5%); Lab report 1 due Jan 21 (20%)',
+      'Quiz 2 due TBD and Lab report 2 due Jan 28 (20%)',
+      'Project opens Jan 25; closes Feb 4 (30%)',
+    ].join('\n'))).toMatchObject([
+      { title: 'Quiz 1', date: null, week: null, weight: 5 },
+      { title: 'Lab report 1', date: '2027-01-21', weight: 20 },
+      { title: 'Quiz 2', date: null, week: null },
+      { title: 'Lab report 2', date: '2027-01-28', weight: 20 },
+      { title: 'Project', date: '2027-02-04', weight: 30 },
+    ])
+  })
+
+  it('does not carry a date past a new weekday, dated row, or week-range heading', () => {
+    expect(deadlines([
+      'Week 2',
+      'Monday, Jan 18',
+      'Quiz 1',
+      'Wednesday',
+      'Project proposal',
+      'Feb 2 - Midterm exam',
+      'Project draft',
+      'Feb 4:',
+      'Homework 2',
+      'Weeks 5–6: Independent work',
+      'Final project',
+    ].join('\n'))).toMatchObject([
+      { title: 'Quiz 1', date: '2027-01-18' },
+      { title: 'Project proposal', date: '2027-01-20' },
+      { title: 'Midterm exam', date: '2027-02-02' },
+      { title: 'Project draft', date: null, week: null },
+      { title: 'Homework 2', date: '2027-02-04' },
+      { title: 'Final project', date: null, week: null },
+    ])
+  })
+
+  it('uses the due weekday and lets an explicit weekday narrow a course week range', () => {
+    expect(deadlines([
+      'Week of Jan 18',
+      'Monday session reflection due Friday (20%)',
+      'Week 2 | Jan 18–Jan 24 | Fri | Lab report (20%)',
+    ].join('\n'))).toMatchObject([
+      { title: 'Monday session reflection', date: '2027-01-22', week: 2, weight: 20 },
+      { title: 'Lab report', date: '2027-01-22', week: 2, weight: 20 },
+    ])
+  })
+
+  it('keeps an assessment beside an informational table cell and ignores grading headers', () => {
+    expect(deadlines([
+      'Week | Date | Topic | Assignments',
+      'Week 2 | Jan 21 | Exam review | Lab report 1 (20%)',
+      'Jan 22 | Project launch | Bring notes',
+      'Grading and policies',
+      'Quizzes 20%',
+      'Project (30% of your final grade)',
+      'Jan 28 | Project',
+    ].join('\n'))).toMatchObject([
+      { title: 'Lab report 1', date: '2027-01-21', weight: 20 },
+      { title: 'Project', date: '2027-01-28', weight: 30 },
+    ])
+  })
+
+  it('recognizes a grade-weight separator and a date heading with a topic', () => {
+    expect(deadlines([
+      'Jan 21 - 20% | Lab report 1',
+      'Wed Jan 27 | Design patterns',
+      'Quiz 2 (10%)',
+    ].join('\n'))).toMatchObject([
+      { title: 'Lab report 1', date: '2027-01-21', weight: 20 },
+      { title: 'Quiz 2', date: '2027-01-27', weight: 10 },
+    ])
+  })
+
   it('selects a due date over an opening date and skips opening-only rows', () => {
     expect(deadlines([
       'Field project opens Jan 11',
