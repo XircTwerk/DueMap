@@ -1,30 +1,36 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
+import PlanInsights from './PlanInsights'
+import { MAX_AI_CHARACTERS } from './lib/ai-contract'
+import { addCalendarDays, calendarKey, mondayOf } from './lib/calendar'
+import { calendarDate, localCalendarDay, monthDay, weekday, weekRange } from './lib/format-date'
+import { createCalendar } from './lib/ics'
 import {
   MAX_SYLLABUS_CHARACTERS,
   readSyllabusFile,
   SAMPLE_COURSES,
   SAMPLE_TERM_START,
 } from './lib/import-syllabus'
+import { checkAiAvailability, extractWithAi } from './lib/optional-ai'
 import { parseSyllabus } from './lib/parser'
 import type { Deadline } from './lib/parser'
 import { groupByWeek, loadPlan, savePlan } from './lib/planner'
 import type { Course, PlanState } from './lib/planner'
 
-const weekday = new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' })
-const monthDay = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })
-const weekRange = new Intl.DateTimeFormat('en', {
-  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
-})
 const kindLabels = { assignment: 'Assignment', exam: 'Exam', quiz: 'Quiz', project: 'Project' }
-
-function calendarDate(date: string) {
-  return new Date(date + 'T00:00:00Z')
-}
 
 function extractCourse(id: string, name: string, text: string, termStart: string): Course {
   const parsed = parseSyllabus(text, { courseId: id, courseName: name, termStart })
   return { id, name, termStart: parsed.termStart ?? '', items: parsed.items, warnings: parsed.warnings }
+}
+
+function shiftSample(course: Course, termStart: string): Course {
+  const days = (calendarDate(termStart).getTime() - calendarDate(SAMPLE_TERM_START).getTime()) / 86_400_000
+  const items = course.items.map((item) => ({
+    ...item,
+    date: item.date ? calendarKey(addCalendarDays(calendarDate(item.date), days)) : null,
+  }))
+  return { ...course, termStart, items }
 }
 
 function errorMessage(error: unknown, fallback: string) {
@@ -39,19 +45,21 @@ function DeadlineRow({
   item,
   course,
   courseIndex,
+  anchorId,
   completed,
   onToggle,
 }: {
   item: Deadline
   course: Course
   courseIndex: number
+  anchorId: string
   completed: boolean
   onToggle: () => void
 }) {
   const date = item.date ? calendarDate(item.date) : null
 
   return (
-    <li className={`deadline-row${completed ? ' is-complete' : ''}`}>
+    <li id={anchorId} tabIndex={-1} className={`deadline-row${completed ? ' is-complete' : ''}`}>
       <div className="deadline-date">
         {date ? (
           <time dateTime={item.date ?? undefined}>
@@ -91,26 +99,54 @@ export default function App() {
   const [termStart, setTermStart] = useState('')
   const [source, setSource] = useState('')
   const [fileName, setFileName] = useState('')
-  const [pending, setPending] = useState<'file' | 'sample' | null>(null)
+  const [pending, setPending] = useState<'file' | 'sample' | 'ai' | null>(null)
+  const [aiAvailable, setAiAvailable] = useState(false)
+  const [useAi, setUseAi] = useState(false)
   const [formError, setFormError] = useState('')
   const [sampleError, setSampleError] = useState('')
   const [storageError, setStorageError] = useState(false)
   const [announcement, setAnnouncement] = useState('')
+  const [exportNotice, setExportNotice] = useState('')
+  const [today, setToday] = useState(localCalendarDay)
   const importHeading = useRef<HTMLHeadingElement>(null)
   const planHeading = useRef<HTMLHeadingElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
 
   const courseById = new Map(plan.courses.map((course) => [course.id, course]))
+  const courseNames = new Map(plan.courses.map((course) => [course.id, course.name]))
   const courseIndexes = new Map(plan.courses.map((course, index) => [course.id, index]))
   const visibleCourses = activeCourse ? plan.courses.filter((course) => course.id === activeCourse) : plan.courses
   const items = visibleCourses.flatMap((course) => course.items)
   const termStarts = new Map(visibleCourses.map((course) => [course.id, course.termStart]))
   const weeks = groupByWeek(items, termStarts)
   const datedIds = new Set(weeks.flatMap((week) => week.items.map((item) => item.id)))
+  const itemIndices = new Map(items.map((item, index) => [item.id, index]))
   const unscheduled = items.filter((item) => !datedIds.has(item.id))
   const completed = new Set(plan.completed)
   const done = items.filter((item) => completed.has(item.id)).length
   const sampleLoaded = SAMPLE_COURSES.every(({ name }) => courseById.has(`sample:${name}`))
+  useEffect(() => {
+    const refreshDay = () => setToday(localCalendarDay())
+    const timer = window.setInterval(refreshDay, 60_000)
+    window.addEventListener('focus', refreshDay)
+    return () => {
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refreshDay)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!importOpen) return
+    const controller = new AbortController()
+    void checkAiAvailability(controller.signal).then((available) => {
+      if (!controller.signal.aborted) setAiAvailable(available)
+    })
+    return () => controller.abort()
+  }, [importOpen])
+
+  function deadlineId(id: string) {
+    return `deadline-${itemIndices.get(id)}`
+  }
 
   function updatePlan(next: PlanState) {
     currentPlan.current = next
@@ -141,7 +177,10 @@ export default function App() {
       }))
       const latest = currentPlan.current
       const existingIds = new Set(latest.courses.map((course) => course.id))
+      const existingSample = latest.courses.find((course) => course.id.startsWith('sample:'))
+      const firstMonday = existingSample?.termStart || calendarKey(mondayOf(calendarDate(localCalendarDay())))
       const additions = courses.filter((course) => !existingIds.has(course.id))
+        .map((course) => shiftSample(course, firstMonday))
       updatePlan({ ...latest, courses: [...latest.courses, ...additions] })
       setActiveCourse(null)
       if (!source.trim() && !courseName.trim()) setImportOpen(false)
@@ -173,7 +212,7 @@ export default function App() {
     }
   }
 
-  function addCourse(event: FormEvent<HTMLFormElement>) {
+  async function addCourse(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const name = courseName.trim()
     if (!name || !source.trim()) {
@@ -186,7 +225,20 @@ export default function App() {
     }
 
     const id = crypto.randomUUID()
-    const course = extractCourse(id, name, source, termStart)
+    let course = extractCourse(id, name, source, termStart)
+    if (aiAvailable && useAi && source.length <= MAX_AI_CHARACTERS) {
+      setFormError('')
+      setPending('ai')
+      const inferred = await extractWithAi(source, course.termStart)
+      setPending(null)
+      if (inferred) {
+        course = {
+          ...course,
+          items: inferred.map((item, index) => ({ ...item, id: `${id}:ai:${index}`, courseId: id })),
+          warnings: ['AI helped extract this syllabus. Verify the suggested deadlines against the source.'],
+        }
+      }
+    }
     if (!course.items.length) {
       setFormError('No deadlines found. Try pasting the schedule section with assignment or exam names and their dates or week numbers.')
       return
@@ -199,10 +251,25 @@ export default function App() {
     setTermStart('')
     setSource('')
     setFileName('')
+    setUseAi(false)
     setFormError('')
     setImportOpen(false)
     setAnnouncement(`${course.items.length} deadlines added for ${course.name}.`)
     requestAnimationFrame(() => planHeading.current?.focus())
+  }
+
+  function exportCalendar() {
+    const count = items.filter((item) => item.date !== null).length
+    const file = new Blob([createCalendar(items, courseNames)], { type: 'text/calendar;charset=utf-8' })
+    const url = URL.createObjectURL(file)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = 'duemap.ics'
+    document.body.append(link)
+    link.click()
+    link.remove()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setExportNotice(`Exported ${count} dated ${count === 1 ? 'item' : 'items'} from this view.`)
   }
 
   function toggleItem(id: string) {
@@ -235,6 +302,7 @@ export default function App() {
         item={item}
         course={course}
         courseIndex={courseIndexes.get(course.id) ?? 0}
+        anchorId={deadlineId(item.id)}
         completed={completed.has(item.id)}
         onToggle={() => toggleItem(item.id)}
       />
@@ -284,7 +352,7 @@ export default function App() {
             </ul>
           </nav>
         )}
-        <p className="device-note"><span aria-hidden="true" />Syllabi are processed in your browser.</p>
+        <p className="device-note"><span aria-hidden="true" />Local processing by default.</p>
       </aside>
 
       <main className="main" id="main">
@@ -322,11 +390,11 @@ export default function App() {
               <div className="field-grid">
                 <label className="field">
                   <span>Course name</span>
-                  <input value={courseName} onChange={(event) => setCourseName(event.target.value)} placeholder="e.g. Systems Design" maxLength={90} required />
+                  <input value={courseName} onChange={(event) => setCourseName(event.target.value)} placeholder="e.g. Systems Design" maxLength={90} disabled={pending === 'ai'} required />
                 </label>
                 <label className="field">
                   <span>First day of term <small>Optional</small></span>
-                  <input type="date" min="1900-01-01" max="2199-12-31" value={termStart} onChange={(event) => setTermStart(event.target.value)} aria-describedby="term-help" />
+                  <input type="date" min="1900-01-01" max="2199-12-31" value={termStart} onChange={(event) => setTermStart(event.target.value)} aria-describedby="term-help" disabled={pending === 'ai'} />
                 </label>
               </div>
               <p className="field-hint" id="term-help">A term start helps place week numbers and dates without a year.</p>
@@ -338,9 +406,28 @@ export default function App() {
                   placeholder={'Week 1\nJan 15: Assignment 1 due (10%)\nJan 22: Quiz 1'}
                   maxLength={MAX_SYLLABUS_CHARACTERS}
                   rows={5}
-                  readOnly={pending === 'file'}
+                  readOnly={pending === 'file' || pending === 'ai'}
                 />
               </label>
+              {aiAvailable && (
+                <div className="ai-option">
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={useAi && source.length <= MAX_AI_CHARACTERS}
+                      disabled={pending !== null || source.length > MAX_AI_CHARACTERS}
+                      onChange={(event) => setUseAi(event.target.checked)}
+                      aria-describedby="ai-help"
+                    />
+                    Use AI extraction for this syllabus
+                  </label>
+                  <p id="ai-help">
+                    {source.length > MAX_AI_CHARACTERS
+                      ? 'AI extraction supports up to 20,000 characters. This syllabus will be processed locally.'
+                      : 'This sends the syllabus text to the AI provider. Remove personal details before continuing.'}
+                  </p>
+                </div>
+              )}
               {formError && <p className="notice notice--error" role="alert">{formError}</p>}
               <div className="form-actions">
                 <div className="upload">
@@ -350,7 +437,9 @@ export default function App() {
                   </label>
                   {fileName && <span className="file-name" title={fileName}>{fileName}</span>}
                 </div>
-                <button className="button button-primary" type="submit" disabled={pending !== null}>Add to plan <span aria-hidden="true">↗</span></button>
+                <button className="button button-primary" type="submit" disabled={pending !== null}>
+                  {pending === 'ai' ? 'Extracting…' : 'Add to plan'} <span aria-hidden="true">↗</span>
+                </button>
               </div>
             </form>
           </section>
@@ -374,13 +463,19 @@ export default function App() {
                   <label htmlFor="completion-progress">{done} of {items.length} done</label>
                   <progress id="completion-progress" max={items.length || 1} value={done} />
                 </div>
-                {activeCourse && courseById.has(activeCourse) && (
-                  <button className="quiet-button remove-button" type="button" onClick={() => {
-                    const course = courseById.get(activeCourse)
-                    if (course) removeCourse(course)
-                  }}>Remove course</button>
-                )}
+                <div className="plan-actions">
+                  <button className="button export-button" type="button" disabled={!items.some((item) => item.date !== null)} onClick={exportCalendar}>
+                    <span aria-hidden="true">↓</span> Export calendar
+                  </button>
+                  {activeCourse && courseById.has(activeCourse) && (
+                    <button className="quiet-button remove-button" type="button" onClick={() => {
+                      const course = courseById.get(activeCourse)
+                      if (course) removeCourse(course)
+                    }}>Remove course</button>
+                  )}
+                </div>
               </div>
+              <p className="screen-reader-only" role="status">{exportNotice}</p>
               {visibleCourses.some(({ warnings }) => warnings.length > 0) && (
                 <details className="review-notes">
                   <summary>Review extraction notes</summary>
@@ -394,9 +489,10 @@ export default function App() {
                 </details>
               )}
 
+              <PlanInsights items={items} weeks={weeks} completed={completed} courseNames={courseNames} today={today} deadlineId={deadlineId} />
               <div className="week-list">
                 {weeks.map((week) => (
-                  <section className="week" key={week.start}>
+                  <section className="week" key={week.start} id={`week-${week.start}`} tabIndex={-1}>
                     <div className="week-head">
                       <h3>{weekRange.formatRange(calendarDate(week.start), calendarDate(week.end))}</h3>
                       <span>{week.items.length} {week.items.length === 1 ? 'item' : 'items'}</span>

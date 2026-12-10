@@ -1,8 +1,15 @@
 # DueMap
 
-DueMap turns class syllabi into one weekly plan. Paste a syllabus or upload a plain-text or searchable PDF file for each course. DueMap finds assignments, exams, quizzes and projects, shows their dates and stated grade weights, and saves checkmarks in your browser.
+DueMap turns class syllabi into one weekly plan. Paste a syllabus or upload a plain-text or searchable PDF file for each course. DueMap finds assignments, exams, quizzes and projects, ranks unfinished work, flags busy weeks, and saves checkmarks in your browser.
 
-Select **Try a sample** to load three fictional courses and explore the planner in one click. [Open the live demo](https://duemap.vercel.app).
+## Try the demo
+
+1. Select **Try a sample** to load 21 deadlines from three fictional courses. The demo starts in the week you load it.
+2. Open an item from **Do this tonight** and check it off. Reload the page to see the saved checkmark.
+3. Open the fourth sample week from **Clash warnings** for the two same-day midterms and the paper due the following day.
+4. Select **Export calendar** to download the dated items in the current view, or pick **All courses** first for the full plan.
+
+[Open the live demo](https://duemap.vercel.app).
 
 ## Run locally
 
@@ -20,21 +27,29 @@ npm run build
 npm run preview
 ```
 
-The production build goes to `dist/`. For Vercel, import the repository as a Vite project. The checked-in configuration runs `npm run build` and serves `dist/`. No environment variables are required.
+The production build goes to `dist/`. For Vercel, import the repository as a Vite project. The checked-in configuration runs `npm run build`, serves `dist/`, and registers the optional extraction function. No environment variables are required for the default workflow.
 
 ## How it works
 
 - Vite, React and TypeScript power the planner. PDF.js reads selectable text from PDFs in the browser and loads only when needed.
 - The deterministic parser looks for deadline keywords, dates, week numbers and adjacent grade percentages. A first day of term helps resolve yearless dates and course weeks.
 - Calendar weeks run Monday through Sunday. DueMap preserves uncertain items in **Needs a date** and surfaces extraction notes for review. Check the extracted schedule against your syllabus, especially for tables, unusual date formats and syllabus changes.
-- Imported text stays in browser memory while you edit. Extracted items and checkmarks are saved in localStorage. DueMap needs no account, database or API key.
+- The tonight list balances calendar urgency and grade weight. Every ten grade points can move an item about one day up the ranking, capped at four days. It estimates size from item type when weight is missing.
+- A clash requires at least two unfinished major items in a current or upcoming week. A known weight of 20% or more counts as major. An exam or project with no listed weight also counts. Calendar export uses all-day entries for exact dates.
+- The default parser keeps extracted items and checkmarks in localStorage. Pasted text stays in browser memory while you edit. DueMap needs no account, database or API key.
 - Per syllabus, uploads accept up to 10 MB, 100 PDF pages and 250,000 text characters. Use a searchable PDF or paste the text for a scan. For ambiguous slash dates the parser reads month/day. Use an ISO date such as `2027-01-15` to be explicit.
 
-See [ROADMAP.md](ROADMAP.md) for the remaining milestones.
+## Optional AI extraction
+
+To enable the opt-in control on your own Vercel deployment, add `OPENAI_API_KEY` as a server environment variable and redeploy. The app checks whether the function is available before exposing the control. It sends syllabus text only if the user selects AI extraction for that import. The local parser handles absent credentials, provider failures, rate limits and oversize text.
+
+The function accepts up to 20,000 text characters and 128 KiB per request. Each warm instance allows up to four requests per client per minute, 24 total per minute, and two simultaneous upstream calls. Apply a project Firewall rule to `POST /api/extract` if you want a per-IP limit across instances. The default workflow and public sample require no paid API usage. [Vercel rate limit setup](https://vercel.com/docs/vercel-firewall/vercel-waf/rate-limiting).
+
+See [ROADMAP.md](ROADMAP.md), the [Devpost copy](SUBMISSION.md), and the [2:30 demo script](VIDEO_SCRIPT.md).
 
 ## AI tools disclosure
 
-Built with AI coding assistants. The current app uses a deterministic parser and runs without an AI service.
+Built with AI coding assistants. The live sample uses deterministic extraction.
 
 ## Credit
 

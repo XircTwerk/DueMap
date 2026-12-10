@@ -1,6 +1,6 @@
 # DueMap roadmap
 
-**Current milestone** M2 · Priorities, clashes and calendar
+**Current milestone** M4 complete · Ready for Devpost submission
 
 ## M0 · Scaffold and deploy
 
@@ -18,18 +18,18 @@
 
 ## M2 · Priorities, clashes and calendar
 
-- [ ] Rank a “Do this tonight” list by urgency and size.
-- [ ] Warn when several high-impact items land in the same week.
-- [ ] Export dated items to an `.ics` calendar file.
+- [x] Rank a “Do this tonight” list by urgency and size.
+- [x] Warn when several high-impact items land in the same week.
+- [x] Export dated items to an `.ics` calendar file.
 
 ## M3 · Optional AI mode
 
-- [ ] Add a server-side Vercel function that reads `OPENAI_API_KEY` only from the server environment.
-- [ ] Enforce rate limits and an input size cap.
-- [ ] Use the deterministic parser silently when the key is missing.
+- [x] Add a server-side Vercel function that reads `OPENAI_API_KEY` only from the server environment.
+- [x] Enforce rate limits and an input size cap.
+- [x] Use the deterministic parser silently when the key is missing.
 
 ## M4 · Polish and submission
 
-- [ ] Polish the mobile experience and demo walkthrough.
-- [ ] Write `SUBMISSION.md` for the GenHacks Devpost entry.
-- [ ] Write `VIDEO_SCRIPT.md` for a 2–3 minute demo.
+- [x] Polish the mobile experience and demo walkthrough.
+- [x] Write `SUBMISSION.md` for the GenHacks Devpost entry.
+- [x] Write `VIDEO_SCRIPT.md` for a 2–3 minute demo.
