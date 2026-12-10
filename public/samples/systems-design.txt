@@ -1,0 +1,18 @@
+SYS 230 | Systems Design
+Term dates: 2027-01-11 to 2027-02-19
+
+Course overview
+Work from a system requirement to a design that can be tested. Topics include interfaces, state, failure modes, and tradeoffs in small distributed applications.
+
+Submission guidelines
+Explain assumptions, label interface diagrams, and include a test plan with the design review. Provide enough detail for a peer to trace what happens when a dependency fails.
+
+Assessment schedule
+2027-01-13 | Interfaces assignment (10%)
+2027-01-21 | State machines quiz (5%)
+2027-01-28 | Service design project (15%)
+2027-02-04 | Midterm exam (25%)
+2027-02-10 | Recovery plan assignment (10%)
+Week 6
+Thursday | Design review project (10%)
+Friday | Take-home exam (25%)

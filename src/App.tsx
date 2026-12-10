@@ -1,0 +1,420 @@
+import { useRef, useState } from 'react'
+import type { ChangeEvent, FormEvent } from 'react'
+import {
+  MAX_SYLLABUS_CHARACTERS,
+  readSyllabusFile,
+  SAMPLE_COURSES,
+  SAMPLE_TERM_START,
+} from './lib/import-syllabus'
+import { parseSyllabus } from './lib/parser'
+import type { Deadline } from './lib/parser'
+import { groupByWeek, loadPlan, savePlan } from './lib/planner'
+import type { Course, PlanState } from './lib/planner'
+
+const weekday = new Intl.DateTimeFormat('en', { weekday: 'short', timeZone: 'UTC' })
+const monthDay = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const weekRange = new Intl.DateTimeFormat('en', {
+  month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC',
+})
+const kindLabels = { assignment: 'Assignment', exam: 'Exam', quiz: 'Quiz', project: 'Project' }
+
+function calendarDate(date: string) {
+  return new Date(date + 'T00:00:00Z')
+}
+
+function extractCourse(id: string, name: string, text: string, termStart: string): Course {
+  const parsed = parseSyllabus(text, { courseId: id, courseName: name, termStart })
+  return { id, name, termStart: parsed.termStart ?? '', items: parsed.items, warnings: parsed.warnings }
+}
+
+function errorMessage(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback
+}
+
+function CourseDot({ index }: { index: number }) {
+  return <span aria-hidden="true" className={`course-dot course-dot--${index % 5}`} />
+}
+
+function DeadlineRow({
+  item,
+  course,
+  courseIndex,
+  completed,
+  onToggle,
+}: {
+  item: Deadline
+  course: Course
+  courseIndex: number
+  completed: boolean
+  onToggle: () => void
+}) {
+  const date = item.date ? calendarDate(item.date) : null
+
+  return (
+    <li className={`deadline-row${completed ? ' is-complete' : ''}`}>
+      <div className="deadline-date">
+        {date ? (
+          <time dateTime={item.date ?? undefined}>
+            <span>{weekday.format(date)}</span>
+            <strong>{monthDay.format(date)}</strong>
+          </time>
+        ) : (
+          <span>{item.week ? `Course week ${item.week}` : 'Date TBD'}</span>
+        )}
+      </div>
+      <label className="deadline-check">
+        <input
+          type="checkbox"
+          checked={completed}
+          onChange={onToggle}
+          aria-label={`${item.title}, ${course.name}${date ? `, ${monthDay.format(date)}` : ''}`}
+        />
+        <span className="deadline-detail">
+          <strong className="deadline-title">{item.title}</strong>
+          <span className="deadline-course"><CourseDot index={courseIndex} />{course.name}</span>
+        </span>
+      </label>
+      <div className="deadline-meta">
+        <span className={`kind kind--${item.kind}`}>{kindLabels[item.kind]}</span>
+        {item.weight !== null && <span className="weight" title="Share of the course grade">{item.weight}%</span>}
+      </div>
+    </li>
+  )
+}
+
+export default function App() {
+  const [plan, setPlan] = useState(loadPlan)
+  const currentPlan = useRef(plan)
+  const [activeCourse, setActiveCourse] = useState<string | null>(null)
+  const [importOpen, setImportOpen] = useState(plan.courses.length === 0)
+  const [courseName, setCourseName] = useState('')
+  const [termStart, setTermStart] = useState('')
+  const [source, setSource] = useState('')
+  const [fileName, setFileName] = useState('')
+  const [pending, setPending] = useState<'file' | 'sample' | null>(null)
+  const [formError, setFormError] = useState('')
+  const [sampleError, setSampleError] = useState('')
+  const [storageError, setStorageError] = useState(false)
+  const [announcement, setAnnouncement] = useState('')
+  const importHeading = useRef<HTMLHeadingElement>(null)
+  const planHeading = useRef<HTMLHeadingElement>(null)
+  const addButton = useRef<HTMLButtonElement>(null)
+
+  const courseById = new Map(plan.courses.map((course) => [course.id, course]))
+  const courseIndexes = new Map(plan.courses.map((course, index) => [course.id, index]))
+  const visibleCourses = activeCourse ? plan.courses.filter((course) => course.id === activeCourse) : plan.courses
+  const items = visibleCourses.flatMap((course) => course.items)
+  const termStarts = new Map(visibleCourses.map((course) => [course.id, course.termStart]))
+  const weeks = groupByWeek(items, termStarts)
+  const datedIds = new Set(weeks.flatMap((week) => week.items.map((item) => item.id)))
+  const unscheduled = items.filter((item) => !datedIds.has(item.id))
+  const completed = new Set(plan.completed)
+  const done = items.filter((item) => completed.has(item.id)).length
+  const sampleLoaded = SAMPLE_COURSES.every(({ name }) => courseById.has(`sample:${name}`))
+
+  function updatePlan(next: PlanState) {
+    currentPlan.current = next
+    setPlan(next)
+    setStorageError(!savePlan(next))
+  }
+
+  function showImport() {
+    setImportOpen(true)
+    requestAnimationFrame(() => importHeading.current?.focus())
+  }
+
+  function closeImport() {
+    setImportOpen(false)
+    addButton.current?.focus()
+  }
+
+  async function loadSamples() {
+    setPending('sample')
+    setSampleError('')
+    try {
+      const courses = await Promise.all(SAMPLE_COURSES.map(async ({ name, path }) => {
+        const response = await fetch(path)
+        if (!response.ok) throw new Error('The sample could not be loaded. Please try again.')
+        const course = extractCourse(`sample:${name}`, name, await response.text(), SAMPLE_TERM_START)
+        if (!course.items.length) throw new Error('The sample could not be read. Please try again.')
+        return course
+      }))
+      const latest = currentPlan.current
+      const existingIds = new Set(latest.courses.map((course) => course.id))
+      const additions = courses.filter((course) => !existingIds.has(course.id))
+      updatePlan({ ...latest, courses: [...latest.courses, ...additions] })
+      setActiveCourse(null)
+      if (!source.trim() && !courseName.trim()) setImportOpen(false)
+      setAnnouncement('Sample plan loaded with three courses.')
+      requestAnimationFrame(() => planHeading.current?.focus())
+    } catch {
+      setSampleError('The sample could not be loaded. Please try again.')
+    } finally {
+      setPending(null)
+    }
+  }
+
+  async function uploadFile(event: ChangeEvent<HTMLInputElement>) {
+    const { files } = event.currentTarget
+    const file = files?.[0]
+    event.currentTarget.value = ''
+    if (!file) return
+
+    setPending('file')
+    setFormError('')
+    try {
+      setSource(await readSyllabusFile(file))
+      setFileName(file.name)
+      setAnnouncement('File loaded. Choose Add to plan to extract deadlines.')
+    } catch (error) {
+      setFormError(errorMessage(error, 'This file could not be read. Try pasting the syllabus text.'))
+    } finally {
+      setPending(null)
+    }
+  }
+
+  function addCourse(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const name = courseName.trim()
+    if (!name || !source.trim()) {
+      setFormError('Enter a course name and paste or upload a syllabus.')
+      return
+    }
+    if (source.length > MAX_SYLLABUS_CHARACTERS) {
+      setFormError('Keep each syllabus at 250,000 characters or fewer.')
+      return
+    }
+
+    const id = crypto.randomUUID()
+    const course = extractCourse(id, name, source, termStart)
+    if (!course.items.length) {
+      setFormError('No deadlines found. Try pasting the schedule section with assignment or exam names and their dates or week numbers.')
+      return
+    }
+
+    const latest = currentPlan.current
+    updatePlan({ ...latest, courses: [...latest.courses, course] })
+    setActiveCourse(null)
+    setCourseName('')
+    setTermStart('')
+    setSource('')
+    setFileName('')
+    setFormError('')
+    setImportOpen(false)
+    setAnnouncement(`${course.items.length} deadlines added for ${course.name}.`)
+    requestAnimationFrame(() => planHeading.current?.focus())
+  }
+
+  function toggleItem(id: string) {
+    const latest = currentPlan.current
+    const next = new Set(latest.completed)
+    if (next.has(id)) next.delete(id)
+    else next.add(id)
+    updatePlan({ ...latest, completed: [...next] })
+  }
+
+  function removeCourse(course: Course) {
+    if (!window.confirm(`Remove ${course.name} and its progress?`)) return
+
+    const latest = currentPlan.current
+    const courses = latest.courses.filter(({ id }) => id !== course.id)
+    const removedIds = new Set(course.items.map(({ id }) => id))
+    updatePlan({ courses, completed: latest.completed.filter((id) => !removedIds.has(id)) })
+    setActiveCourse(null)
+    if (!courses.length) setImportOpen(true)
+    setAnnouncement(`${course.name} removed.`)
+    requestAnimationFrame(() => planHeading.current?.focus())
+  }
+
+  function renderDeadline(item: Deadline) {
+    const course = courseById.get(item.courseId)
+    if (!course) return null
+    return (
+      <DeadlineRow
+        key={item.id}
+        item={item}
+        course={course}
+        courseIndex={courseIndexes.get(course.id) ?? 0}
+        completed={completed.has(item.id)}
+        onToggle={() => toggleItem(item.id)}
+      />
+    )
+  }
+
+  return (
+    <div className="app">
+      <a href="#main" className="skip-link">Skip to weekly plan</a>
+      <aside className="sidebar" aria-label="Course navigation">
+        <div className="sidebar-top">
+          <div className="brand">
+            <img src={`${import.meta.env.BASE_URL}duemap.svg`} alt="" width="38" height="38" />
+            <span>DueMap</span>
+          </div>
+          <button
+            className="button add-button"
+            type="button"
+            onClick={showImport}
+            aria-expanded={importOpen}
+            aria-controls="syllabus-import"
+            ref={addButton}
+          >
+            <span aria-hidden="true" className="add-sign">+</span> Add a syllabus
+          </button>
+        </div>
+        {!!plan.courses.length && (
+          <nav aria-label="Filter by course" className="course-nav">
+            <p className="course-nav-label">Courses</p>
+            <ul>
+              <li>
+                <button type="button" aria-pressed={activeCourse === null} onClick={() => setActiveCourse(null)}>
+                  <span className="all-courses" aria-hidden="true">▦</span>
+                  <span>All courses</span>
+                  <span className="course-count">{plan.courses.length}</span>
+                </button>
+              </li>
+              {plan.courses.map((course, index) => (
+                <li key={course.id}>
+                  <button type="button" aria-pressed={activeCourse === course.id} onClick={() => setActiveCourse(course.id)}>
+                    <CourseDot index={index} />
+                    <span>{course.name}</span>
+                    <span className="course-count">{course.items.length}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </nav>
+        )}
+        <p className="device-note"><span aria-hidden="true" />Syllabi are processed in your browser.</p>
+      </aside>
+
+      <main className="main" id="main">
+        <div className="main-inner">
+          <header className="page-head">
+            <div>
+              <h1 ref={planHeading} tabIndex={-1}>Your weekly plan<span>.</span></h1>
+              <p>See what’s due across all your classes.</p>
+            </div>
+            <button
+              className="button sample-button"
+              type="button"
+              disabled={pending !== null || sampleLoaded}
+              onClick={loadSamples}
+            >
+              {pending === 'sample' ? 'Loading sample…' : sampleLoaded ? 'Sample loaded' : 'Try a sample'}
+            </button>
+          </header>
+
+          <div className="screen-reader-only" role="status">{announcement}</div>
+          {sampleError && <p className="notice notice--error" role="alert">{sampleError}</p>}
+          {storageError && <p className="notice notice--error" role="alert">Browser storage is unavailable. Changes will last until you close or reload this page.</p>}
+
+          <section className="import-panel" aria-labelledby="import-title" id="syllabus-import" hidden={!importOpen}>
+            <div className="import-head">
+              <div>
+                <h2 id="import-title" tabIndex={-1} ref={importHeading}>Add a syllabus</h2>
+                <p>Paste the schedule or upload a PDF or text file. Add another syllabus for each course.</p>
+              </div>
+              {!!plan.courses.length && (
+                <button className="quiet-button" type="button" onClick={closeImport}>Close</button>
+              )}
+            </div>
+            <form onSubmit={addCourse}>
+              <div className="field-grid">
+                <label className="field">
+                  <span>Course name</span>
+                  <input value={courseName} onChange={(event) => setCourseName(event.target.value)} placeholder="e.g. Systems Design" maxLength={90} required />
+                </label>
+                <label className="field">
+                  <span>First day of term <small>Optional</small></span>
+                  <input type="date" min="1900-01-01" max="2199-12-31" value={termStart} onChange={(event) => setTermStart(event.target.value)} aria-describedby="term-help" />
+                </label>
+              </div>
+              <p className="field-hint" id="term-help">A term start helps place week numbers and dates without a year.</p>
+              <label className="field syllabus-field">
+                <span>Syllabus text</span>
+                <textarea
+                  value={source}
+                  onChange={(event) => setSource(event.target.value)}
+                  placeholder={'Week 1\nJan 15: Assignment 1 due (10%)\nJan 22: Quiz 1'}
+                  maxLength={MAX_SYLLABUS_CHARACTERS}
+                  rows={5}
+                  readOnly={pending === 'file'}
+                />
+              </label>
+              {formError && <p className="notice notice--error" role="alert">{formError}</p>}
+              <div className="form-actions">
+                <div className="upload">
+                  <label className="button upload-button">
+                    <input type="file" accept=".pdf,.txt,.text,.md,application/pdf,text/plain,text/markdown" disabled={pending !== null} onChange={uploadFile} />
+                    {pending === 'file' ? 'Reading file…' : 'Upload PDF or text'}
+                  </label>
+                  {fileName && <span className="file-name" title={fileName}>{fileName}</span>}
+                </div>
+                <button className="button button-primary" type="submit" disabled={pending !== null}>Add to plan <span aria-hidden="true">↗</span></button>
+              </div>
+            </form>
+          </section>
+
+          {!plan.courses.length ? (
+            <div className="empty-plan">
+              <div className="calendar-mark" aria-hidden="true"><span /><span /><span /><span /></div>
+              <div>
+                <strong>Your deadlines will appear here by week.</strong>
+                <p>Check off each item as you finish it.</p>
+              </div>
+            </div>
+          ) : (
+            <section aria-labelledby="deadlines-title" className="plan">
+              <div className="plan-head">
+                <div>
+                  <h2 id="deadlines-title">{activeCourse ? courseById.get(activeCourse)?.name : 'All deadlines'}</h2>
+                  <p>{items.length} {items.length === 1 ? 'item' : 'items'}{activeCourse === null && ` across ${visibleCourses.length} ${visibleCourses.length === 1 ? 'course' : 'courses'}`}</p>
+                </div>
+                <div className="progress">
+                  <label htmlFor="completion-progress">{done} of {items.length} done</label>
+                  <progress id="completion-progress" max={items.length || 1} value={done} />
+                </div>
+                {activeCourse && courseById.has(activeCourse) && (
+                  <button className="quiet-button remove-button" type="button" onClick={() => {
+                    const course = courseById.get(activeCourse)
+                    if (course) removeCourse(course)
+                  }}>Remove course</button>
+                )}
+              </div>
+              {visibleCourses.some(({ warnings }) => warnings.length > 0) && (
+                <details className="review-notes">
+                  <summary>Review extraction notes</summary>
+                  <ul>
+                    {visibleCourses.filter(({ warnings }) => warnings.length > 0).map((course) => (
+                      <li key={course.id}><strong>{course.name}</strong>
+                        <ul>{course.warnings.map((warning, index) => <li key={index}>{warning}</li>)}</ul>
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+
+              <div className="week-list">
+                {weeks.map((week) => (
+                  <section className="week" key={week.start}>
+                    <div className="week-head">
+                      <h3>{weekRange.formatRange(calendarDate(week.start), calendarDate(week.end))}</h3>
+                      <span>{week.items.length} {week.items.length === 1 ? 'item' : 'items'}</span>
+                    </div>
+                    <ul className="deadline-list">{week.items.map(renderDeadline)}</ul>
+                  </section>
+                ))}
+                {unscheduled.length > 0 && (
+                  <section className="week unscheduled">
+                    <div className="week-head"><h3>Needs a date</h3><span>{unscheduled.length} {unscheduled.length === 1 ? 'item' : 'items'}</span></div>
+                    <ul className="deadline-list">{unscheduled.map(renderDeadline)}</ul>
+                  </section>
+                )}
+              </div>
+            </section>
+          )}
+        </div>
+      </main>
+    </div>
+  )
+}

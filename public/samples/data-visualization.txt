@@ -1,0 +1,17 @@
+VIS 210 | Data Visualization
+Term dates: January 11, 2027 through February 19, 2027
+
+Course overview
+Practice encoding data, choosing scales, and using visual hierarchy to make quantitative claims easy to evaluate. The course combines short chart critiques with hands-on studio work.
+
+Submission guidelines
+Include a short methods note with each assignment. Keep charts legible in print, use meaningful axis labels, and describe any data transformations. For the final project, submit the finished visualization and a brief explanation of the design choices.
+
+Assessment schedule
+Week 1 | Data critique assignment due Jan 15 (10%)
+Week 2 | Chart encoding assignment due Jan 22 (15%)
+Week 3 | Scales and color quiz due Jan 27 (10%)
+Week 3 | Dashboard sketch assignment due Jan 29 (15%)
+Week 4 | Feb 4 | Midterm exam (20%)
+Week 5 | Draft visualization project due Feb 12 (10%)
+Week 6 | Final visualization project due Feb 18 (20%)
