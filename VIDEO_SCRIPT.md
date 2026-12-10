@@ -1,54 +1,44 @@
 # DueMap demo script
 
-**Target runtime** 2 minutes 30 seconds
+**Target runtime** 2 minutes 20 seconds
 
-**Recording setup** Open the live demo in a fresh browser window. Keep the default extraction mode selected. Use the fictional sample and the prepared text below. [Open the live demo](https://duemap.vercel.app).
+**Recording setup** Open the live app in a fresh browser. Use the fictional sample and the prepared import below. [Open DueMap](https://duemap.vercel.app).
 
-## 0:00–0:18 · The clash
+## 0:00–0:14 · Open on the clash
 
-**On screen** Open the planner and select **Try a sample** immediately. Point to the two midterms on the same date, then the position paper due the next day.
+> Two midterms on the same day. Then a paper worth twenty percent the next day. Those dates came from three different syllabi. I built DueMap to see the whole week together.
 
-> Two midterms on the same day. A paper worth twenty percent due the next. These dates come from three different syllabi. DueMap puts the clash in one view, early enough to change the plan.
+## 0:14–0:30 · Load the weekly plan
 
-## 0:18–0:41 · One-click weekly plan
+> I’ll start with the sample. One click gives me twenty-one deadlines across three courses. I can look at one course at a time or see everything together, week by week.
 
-**On screen** Select **Try a sample**. Show the 21 items, six weeks, and three course filters. Briefly select **Systems Design**, then **All courses**.
+## 0:30–0:52 · Decide what to do tonight
 
-> One click loads three fictional syllabi. DueMap found 21 deadlines and sorted them into six weeks. Each item shows its course, its date when known, and its grade weight when the syllabus gives one.
+> If I only have an hour tonight, this list helps me decide what to start. It looks at what’s due soon and how much it counts toward the grade. I can check things off, hide finished work, and pick up where I left off after a reload.
 
-## 0:41–1:04 · Decide what to do first
+## 0:52–1:10 · Correct a deadline
 
-**On screen** Show **Do this tonight**. Point to an item’s due date and its weight. Check it off in the weekly plan and show the updated list. Reload to show the checkmark persisted.
+> Say the paper gets pushed back a week. I can edit its due date right here. Once I save it, the paper moves to the next week and the clash shows just the two midterms.
 
-> Do this tonight ranks unfinished work by how soon it’s due and how big it is. If I finish one item, it drops out of the ranking so the next one can move up. The browser remembers my checkmark when I reload.
+## 1:10–1:29 · Clean up the plan
 
-## 1:04–1:26 · Correct a deadline
+> If an assignment is canceled, I can remove it from the editor. If I change my mind, Undo brings it back along with its progress. And when I’m done with the demo, I can clear the sample courses separately from my own.
 
-**On screen** Open the first clash, edit the position paper, and change its date to the same weekday one week later. Return to **Clash warnings** to show that only the two midterms remain in the first clash.
+## 1:29–1:53 · Import a syllabus
 
-> If the syllabus changes, I can edit a date or grade weight right here. I’ll move this paper one week later. The weekly plan and tonight’s priorities update. The clash now shows just the two midterms.
+> I can paste another schedule or upload a text file or a searchable PDF. The default parser reads dates and grade weights in my browser. If a syllabus only says week three, the assignment stays in the plan and I can add the exact date later.
 
-## 1:26–1:52 · Import a new syllabus
+## 1:53–2:11 · Export to a calendar
 
-**On screen** Select **Add a syllabus**. Enter **Research Methods** as the course name. Set **First day of term** to the start of the first sample week, paste the prepared text, and select **Add to plan**. Point to the new items in the plan. Show **Upload PDF or text** while the form is open.
+> I can export this to the calendar I already use. This file has twenty-two all-day events. The quiz that only says week three stays in DueMap until I have a date for it.
 
-> I can paste another course schedule or upload a text file or searchable PDF. The default parser reads dates, course weeks, assessment keywords, and grade weights in the browser. When the syllabus gives only a course week, DueMap keeps it in the plan and leaves the exact day open.
+## 2:11–2:20 · Close
 
-## 1:52–2:15 · Export to a calendar
-
-**On screen** With **All courses** selected, select **Export calendar** and show the downloaded `.ics` file. Return to the weekly plan.
-
-> The export turns items with exact dates into all-day calendar entries. I can use the calendar I already check and keep DueMap for course filters, progress, and prioritization.
-
-## 2:15–2:30 · Close
-
-**On screen** Leave the weekly plan visible and show the live demo URL.
-
-> The whole sample works without a sign-in or an API key. Open DueMap, try the sample, and find the first busy week for yourself.
+> Try the sample at DueMap dot Vercel dot app. No sign-in or API key required.
 
 ## Prepared syllabus text
 
-Paste this into **Syllabus text** in the import segment.
+Use **Research Methods** for the course name and the Monday of the first sample week for the first day of term.
 
 ```text
 Week 2 | Research notes assignment due Friday (12%)

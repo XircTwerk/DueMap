@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ChangeEvent, FormEvent } from 'react'
 import DeadlineEditor from './DeadlineEditor'
+import DeadlineFilters from './DeadlineFilters'
 import PlanInsights from './PlanInsights'
 import { MAX_AI_CHARACTERS } from './lib/ai-contract'
 import { addCalendarDays, calendarKey, mondayOf } from './lib/calendar'
@@ -16,10 +17,11 @@ import { mergeDeadlines } from './lib/merge-deadlines'
 import { checkAiAvailability, extractWithAi } from './lib/optional-ai'
 import { parseSyllabus } from './lib/parser'
 import type { Deadline } from './lib/parser'
-import { editStoredPlan, groupByWeek, loadPlan, reviseDeadline, subscribeToPlan } from './lib/planner'
-import type { Course, DeadlineChanges, PlanState } from './lib/planner'
+import { emptyPlanFilters, filterPlanDeadlines, kindLabels } from './lib/plan-filters'
+import { addPlanDeadline, editStoredPlan, groupByWeek, loadPlan, removePlanEntries, restorePlanEntries, reviseDeadline, subscribeToPlan } from './lib/planner'
+import type { Course, DeadlineChanges, DeadlineFields, PlanRemoval, PlanState } from './lib/planner'
 
-const kindLabels = { assignment: 'Assignment', exam: 'Exam', quiz: 'Quiz', project: 'Project' }
+const sampleCourseIds = new Set(SAMPLE_COURSES.map(({ name }) => `sample:${name}`))
 
 function extractCourse(id: string, name: string, text: string, termStart: string): Course {
   const parsed = parseSyllabus(text, { courseId: id, courseName: name, termStart })
@@ -127,26 +129,40 @@ export default function App() {
   const [announcement, setAnnouncement] = useState('')
   const [exportNotice, setExportNotice] = useState('')
   const [today, setToday] = useState(localCalendarDay)
-  const [editing, setEditing] = useState<{ item: Deadline; course: string } | null>(null)
+  const [editor, setEditor] = useState<{ mode: 'edit'; item: Deadline; course: string } | { mode: 'add' } | null>(null)
+  const [filters, setFilters] = useState(emptyPlanFilters)
+  const [lastRemoval, setLastRemoval] = useState<{ before: PlanState; selection: PlanRemoval; message: string } | null>(null)
   const importHeading = useRef<HTMLHeadingElement>(null)
   const planHeading = useRef<HTMLHeadingElement>(null)
   const addButton = useRef<HTMLButtonElement>(null)
+  const completedFilter = useRef<HTMLInputElement>(null)
+  const undoButton = useRef<HTMLButtonElement>(null)
+  const addDeadlineButton = useRef<HTMLButtonElement>(null)
 
   const courseById = new Map(plan.courses.map((course) => [course.id, course]))
   const courseNames = new Map(plan.courses.map((course) => [course.id, course.name]))
   const courseIndexes = new Map(plan.courses.map((course, index) => [course.id, index]))
   const visibleCourses = activeCourse ? plan.courses.filter((course) => course.id === activeCourse) : plan.courses
   const items = visibleCourses.flatMap((course) => course.items)
+  const completed = new Set(plan.completed)
+  const hasFilters = Boolean(filters.search.trim() || filters.kind !== 'all' || filters.dateRange !== 'all' || filters.hideCompleted)
+  const shownItems = hasFilters ? filterPlanDeadlines(items, filters, courseNames, completed, today) : items
   const termStarts = new Map(visibleCourses.map((course) => [course.id, course.termStart]))
-  const weeks = groupByWeek(items, termStarts)
+  const weeks = groupByWeek(shownItems, termStarts)
   const datedIds = new Set(weeks.flatMap((week) => week.items.map((item) => item.id)))
   const itemIndices = new Map(items.map((item, index) => [item.id, index]))
-  const unscheduled = items.filter((item) => !datedIds.has(item.id))
-  const completed = new Set(plan.completed)
+  const unscheduled = shownItems.filter((item) => !datedIds.has(item.id))
   const done = items.filter((item) => completed.has(item.id)).length
   const currentMonday = mondayOf(calendarDate(today))
   const currentWeek = calendarKey(currentMonday)
-  const sampleLoaded = SAMPLE_COURSES.every(({ name }) => courseById.has(`sample:${name}`))
+  const sampleLoaded = plan.courses.some(({ id }) => sampleCourseIds.has(id))
+
+  useEffect(() => {
+    if (!exportNotice) return
+    const timer = window.setTimeout(() => setExportNotice(''), 5000)
+    return () => window.clearTimeout(timer)
+  }, [exportNotice])
+
   useEffect(() => {
     const refreshDay = () => setToday(localCalendarDay())
     const timer = window.setInterval(refreshDay, 60_000)
@@ -179,10 +195,12 @@ export default function App() {
   async function updatePlan(edit: (latest: PlanState) => PlanState) {
     setPendingWrites((count) => count + 1)
     try {
-      const { plan: updated, saved } = await editStoredPlan(() => currentPlan.current, edit)
+      const result = await editStoredPlan(() => currentPlan.current, edit)
+      const { plan: updated, saved } = result
       currentPlan.current = updated
       setPlan(withCompletionIntents(updated, pendingChecks.current))
       setStorageError(!saved)
+      return result
     } finally {
       setPendingWrites((count) => count - 1)
     }
@@ -294,8 +312,8 @@ export default function App() {
   }
 
   function exportCalendar() {
-    const count = items.filter((item) => item.date !== null).length
-    const file = new Blob([createCalendar(items, courseNames)], { type: 'text/calendar;charset=utf-8' })
+    const count = shownItems.filter((item) => item.date !== null).length
+    const file = new Blob([createCalendar(shownItems, courseNames)], { type: 'text/calendar;charset=utf-8' })
     const url = URL.createObjectURL(file)
     const link = document.createElement('a')
     link.href = url
@@ -312,6 +330,9 @@ export default function App() {
     const edit = new Map([[id, intent]])
     pendingChecks.current.set(id, intent)
     setPlan(withCompletionIntents(currentPlan.current, pendingChecks.current))
+    if (checked && (filters.hideCompleted || filters.dateRange === 'overdue') && document.getElementById(deadlineId(id))?.contains(document.activeElement)) {
+      completedFilter.current?.focus()
+    }
 
     void updatePlan((latest) => withCompletionIntents(latest, edit)).finally(() => {
       if (pendingChecks.current.get(id) === intent) {
@@ -321,30 +342,62 @@ export default function App() {
     })
   }
 
-  async function removeCourse(course: Course) {
-    if (!window.confirm(`Remove ${course.name} and its progress?`)) return
+  async function removeEntries(selection: PlanRemoval, message: string) {
+    const { before, plan: updated } = await updatePlan((latest) => removePlanEntries(latest, selection))
+    if (before === updated) {
+      setAnnouncement('This item has already been removed.')
+      return
+    }
+    setLastRemoval({ before, selection, message })
+    setActiveCourse((selected) => updated.courses.some(({ id }) => id === selected) ? selected : null)
+    if (!updated.courses.length) setImportOpen(true)
+    setAnnouncement(message + ' Undo is available.')
+    if ('courseIds' in selection) requestAnimationFrame(() => undoButton.current?.focus())
+  }
 
-    await updatePlan((latest) => {
-      const courses = latest.courses.filter(({ id }) => id !== course.id)
-      const removedIds = new Set(course.items.map(({ id }) => id))
-      return { courses, completed: latest.completed.filter((id) => !removedIds.has(id)) }
-    })
-    setActiveCourse(null)
-    if (!currentPlan.current.courses.length) setImportOpen(true)
-    setAnnouncement(`${course.name} removed.`)
+  async function undoRemove() {
+    if (!lastRemoval) return
+    const { before, selection } = lastRemoval
+    const result = await updatePlan((latest) => restorePlanEntries(latest, before, selection))
+    if (!result.before.courses.length && result.plan.courses.length && !source.trim() && !courseName.trim()) setImportOpen(false)
+    setLastRemoval(null)
+    setAnnouncement(result.before === result.plan ? 'There is nothing to restore.' : 'Removal undone.')
     requestAnimationFrame(() => planHeading.current?.focus())
   }
 
   async function saveDeadline(item: Deadline, changes: DeadlineChanges) {
     await updatePlan((latest) => reviseDeadline(latest, item, changes))
     const updated = currentPlan.current.courses.some((course) => course.items.some(({ id }) => id === item.id))
-    setAnnouncement(updated ? `${item.title} updated.` : `${item.title} is no longer in the plan.`)
+    setAnnouncement(updated ? `${changes.title ?? item.title} updated.` : `${item.title} is no longer in the plan.`)
   }
 
-  function closeDeadlineEditor(item: Deadline) {
-    setEditing(null)
+  async function saveNewDeadline(fields: DeadlineFields, courseId: string, name: string) {
+    const newCourse = courseId ? null : { id: crypto.randomUUID(), name, termStart: '', items: [], warnings: [] }
+    const item = { ...fields, id: crypto.randomUUID(), courseId: newCourse?.id ?? courseId }
+    const result = await updatePlan((latest) => {
+      const plan = newCourse && !latest.courses.some(({ id }) => id === newCourse.id)
+        ? { ...latest, courses: [...latest.courses, newCourse] }
+        : latest
+      return addPlanDeadline(plan, item)
+    })
+    if (result.before === result.plan) return false
+
+    setActiveCourse((selected) => selected ? item.courseId : null)
+    if (!result.before.courses.length && !source.trim() && !courseName.trim()) setImportOpen(false)
+    setAnnouncement(`${fields.title} added.`)
+    return true
+  }
+
+  function closeDeadlineEditor(item?: Deadline) {
+    setEditor(null)
     requestAnimationFrame(() => {
-      const target = document.getElementById(`${deadlineId(item.id)}-edit`) ?? planHeading.current
+      if (!item) {
+        (addDeadlineButton.current ?? planHeading.current)?.focus()
+        return
+      }
+      const exists = currentPlan.current.courses.some((course) => course.items.some(({ id }) => id === item.id))
+      const editButton = exists ? document.getElementById(`${deadlineId(item.id)}-edit`) : null
+      const target = editButton ?? (exists ? null : undoButton.current) ?? planHeading.current
       target?.focus()
     })
   }
@@ -361,7 +414,7 @@ export default function App() {
         anchorId={deadlineId(item.id)}
         completed={completed.has(item.id)}
         onToggle={(checked) => setItemCompletion(item.id, checked)}
-        onEdit={() => setEditing({ item, course: course.name })}
+        onEdit={() => setEditor({ mode: 'edit', item, course: course.name })}
       />
     )
   }
@@ -392,7 +445,7 @@ export default function App() {
             <ul>
               <li>
                 <button type="button" aria-pressed={activeCourse === null} onClick={() => setActiveCourse(null)}>
-                    <span className="all-courses" aria-hidden="true" />
+                  <span className="all-courses" aria-hidden="true" />
                   <span>All courses</span>
                   <span className="course-count">{plan.courses.length}</span>
                 </button>
@@ -425,12 +478,14 @@ export default function App() {
               {!plan.courses.length && <p>See deadlines across all your courses, week by week.</p>}
             </div>
             <button
-              className="button sample-button"
+              className={`button ${sampleLoaded ? 'export-button' : 'sample-button'}`}
               type="button"
-              disabled={pending !== null || sampleLoaded}
-              onClick={loadSamples}
+              disabled={pending !== null || pendingWrites > 0}
+              onClick={sampleLoaded
+                ? () => void removeEntries({ courseIds: sampleCourseIds }, 'Sample courses removed.')
+                : loadSamples}
             >
-              {pending === 'sample' ? 'Loading sample…' : sampleLoaded ? 'Sample loaded' : 'Try a sample'}
+              {pending === 'sample' ? 'Loading sample…' : sampleLoaded ? 'Remove sample' : 'Try a sample'}
             </button>
           </header>
 
@@ -512,33 +567,44 @@ export default function App() {
               <div>
                 <strong>Your deadlines will appear here</strong>
                 <p>Import a syllabus or try the sample to see a week with overlapping deadlines.</p>
+                <button className="quiet-button empty-add" ref={addDeadlineButton} type="button" onClick={() => setEditor({ mode: 'add' })}>Add a deadline</button>
               </div>
             </div>
           ) : (
             <section aria-labelledby="deadlines-title" className="plan">
-              <PlanInsights items={items} weeks={weeks} completed={completed} courseNames={courseNames} today={today} deadlineId={deadlineId} />
+              <PlanInsights items={shownItems} weeks={weeks} completed={completed} courseNames={courseNames} today={today} deadlineId={deadlineId} />
               <div className="plan-head">
                 <div>
                   <h2 id="deadlines-title">{activeCourse ? courseById.get(activeCourse)?.name : 'All deadlines'}</h2>
-                  <p>{items.length} {items.length === 1 ? 'item' : 'items'}{activeCourse === null && ` across ${visibleCourses.length} ${visibleCourses.length === 1 ? 'course' : 'courses'}`}</p>
+                  <p>{hasFilters
+                    ? `Showing ${shownItems.length} of ${items.length} deadlines`
+                    : `${items.length} ${items.length === 1 ? 'item' : 'items'}${activeCourse === null ? ` across ${visibleCourses.length} ${visibleCourses.length === 1 ? 'course' : 'courses'}` : ''}`}</p>
                 </div>
                 <div className="progress">
                   <label htmlFor="completion-progress">{done} of {items.length} done</label>
                   <progress id="completion-progress" max={items.length || 1} value={done} />
                 </div>
                 <div className="plan-actions">
-                  <button className="button export-button" type="button" disabled={!items.some((item) => item.date !== null)} onClick={exportCalendar}>
+                  <button className="button add-deadline-button" ref={addDeadlineButton} type="button" onClick={() => setEditor({ mode: 'add' })}>Add a deadline</button>
+                  <button className="button export-button" type="button" disabled={!shownItems.some((item) => item.date !== null)} onClick={exportCalendar}>
                     <span className="download-icon" aria-hidden="true">↓</span> Export calendar
                   </button>
-                  {activeCourse && courseById.has(activeCourse) && (
-                    <button className="quiet-button remove-button" type="button" onClick={() => {
+                  {activeCourse && (
+                    <button className="quiet-button remove-button" type="button" disabled={pendingWrites > 0} onClick={() => {
                       const course = courseById.get(activeCourse)
-                      if (course) void removeCourse(course)
+                      if (course) void removeEntries({ courseIds: new Set([course.id]) }, `${course.name} removed.`)
                     }}>Remove course</button>
                   )}
                 </div>
               </div>
-              <p className="screen-reader-only" role="status">{exportNotice}</p>
+              <DeadlineFilters
+                filters={filters}
+                hasFilters={hasFilters}
+                currentWeekId={weeks.some(({ start }) => start === currentWeek) ? `week-${currentWeek}` : null}
+                completedFilter={completedFilter}
+                onChange={setFilters}
+              />
+              <div className="export-feedback" role="status">{exportNotice && <p>{exportNotice}</p>}</div>
               {visibleCourses.some(({ warnings }) => warnings.length > 0) && (
                 <details className="review-notes">
                   <summary>Original extraction notes</summary>
@@ -553,6 +619,9 @@ export default function App() {
               )}
 
               <div className="week-list">
+                {shownItems.length === 0 && (
+                  <p className="empty-week">{items.length ? 'No deadlines match these filters.' : 'There are no deadlines in this view.'}</p>
+                )}
                 {weeks.map((week) => (
                   <section className={`week${week.start === currentWeek ? ' week--current' : ''}`} key={week.start} id={`week-${week.start}`} tabIndex={-1}>
                     <div className="week-head">
@@ -573,13 +642,28 @@ export default function App() {
           )}
         </div>
       </main>
-      {editing && (
+      {lastRemoval && (
+        <div className="undo-banner">
+          <p>{lastRemoval.message}</p>
+          <button className="quiet-button" type="button" ref={undoButton} disabled={pendingWrites > 0} onClick={undoRemove}>Undo</button>
+          <button className="quiet-button undo-dismiss" type="button" aria-label="Dismiss removal message" onClick={() => {
+            setLastRemoval(null)
+            planHeading.current?.focus()
+          }}>×</button>
+        </div>
+      )}
+      {editor?.mode === 'edit' && (
         <DeadlineEditor
-          item={editing.item}
-          course={editing.course}
-          onSave={(changes) => saveDeadline(editing.item, changes)}
-          onClose={() => closeDeadlineEditor(editing.item)}
+          mode="edit"
+          item={editor.item}
+          course={editor.course}
+          onSave={(changes) => saveDeadline(editor.item, changes)}
+          onRemove={() => removeEntries({ courseId: editor.item.courseId, deadlineId: editor.item.id }, `${editor.item.title} removed.`)}
+          onClose={() => closeDeadlineEditor(editor.item)}
         />
+      )}
+      {editor?.mode === 'add' && (
+        <DeadlineEditor mode="add" courses={plan.courses} activeCourse={activeCourse} onAdd={saveNewDeadline} onClose={() => closeDeadlineEditor()} />
       )}
     </div>
   )

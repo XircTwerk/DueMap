@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Deadline } from './parser'
-import { editStoredPlan, groupByWeek, loadPlan, reviseDeadline, savePlan, subscribeToPlan } from './planner'
+import { addPlanDeadline, editStoredPlan, groupByWeek, loadPlan, removePlanEntries, restorePlanEntries, reviseDeadline, savePlan, subscribeToPlan } from './planner'
 import type { PlanState } from './planner'
 
 function deadline(id: string, date: string | null, courseId = 'studio', week: number | null = null): Deadline {
@@ -68,6 +68,56 @@ describe('deadline corrections', () => {
   it('does not restore a course removed while its editor was open', () => {
     const empty = { courses: [], completed: [] }
     expect(reviseDeadline(empty, original, { date: '2027-02-01' })).toEqual(empty)
+  })
+
+  it('adds manual deadlines to the selected course and leaves later retries unchanged', () => {
+    const draft = { ...deadline('Manual deadline', '2027-01-20'), weight: 0 }
+    const updated = addPlanDeadline(plan, draft)
+    expect(updated.courses[0].items).toEqual([original, { ...draft, week: 2 }])
+    expect(addPlanDeadline(updated, draft)).toBe(updated)
+    expect(addPlanDeadline(plan, { ...draft, courseId: 'removed' })).toBe(plan)
+  })
+
+  it('keeps the same completion when a title and assessment type change', () => {
+    const renamed = reviseDeadline(plan, original, { title: 'Field exam', kind: 'exam' })
+    expect(renamed.courses[0].items[0]).toEqual({ ...original, title: 'Field exam', kind: 'exam' })
+    expect(renamed.completed).toEqual([original.id])
+  })
+})
+
+describe('plan cleanup', () => {
+  const original = deadline('Field assignment', '2027-01-15')
+  const other = deadline('Studio project', '2027-01-22')
+  const course = { id: 'studio', name: 'Studio', termStart: '2027-01-11', warnings: [], items: [original, other] }
+  const sample = { id: 'sample:Workshop', name: 'Workshop', termStart: '', warnings: [], items: [deadline('Demo quiz', null, 'sample:Workshop')] }
+  const before = { courses: [course, sample], completed: [original.id, sample.items[0].id] }
+
+  it('removes and restores a deadline with its completion while keeping later edits', () => {
+    const selection = { courseId: course.id, deadlineId: original.id }
+    const removed = removePlanEntries(before, selection)
+    expect(removed.courses[0].items).toEqual([other])
+    expect(removed.completed).toEqual([sample.items[0].id])
+
+    const updated = reviseDeadline(removed, other, { weight: 22 })
+    const restored = restorePlanEntries(updated, before, selection)
+    expect(restored.courses[0].items).toEqual([original, { ...other, weight: 22 }])
+    expect(restored.completed).toContain(original.id)
+  })
+
+  it('removes sample courses and restores only missing courses and their completion', () => {
+    const selection = { courseIds: new Set([sample.id]) }
+    const removed = removePlanEntries(before, selection)
+    expect(removed).toEqual({ courses: [course], completed: [original.id] })
+    expect(restorePlanEntries(removed, before, selection).courses).toEqual(before.courses)
+    expect(restorePlanEntries(removed, before, selection).completed).toEqual(before.completed)
+
+    const reimported = { ...removed, courses: [course, { ...sample, items: [] }] }
+    expect(restorePlanEntries(reimported, before, selection)).toBe(reimported)
+  })
+
+  it('does not recreate a course removed after a deadline was deleted', () => {
+    const empty = { courses: [], completed: [] }
+    expect(restorePlanEntries(empty, before, { courseId: course.id, deadlineId: original.id })).toBe(empty)
   })
 })
 
@@ -158,7 +208,11 @@ describe('plan storage', () => {
     )
 
     expect(request).toHaveBeenCalledOnce()
-    expect(result).toEqual({ plan: { courses: [], completed: ['brief', 'outline'] }, saved: true })
+    expect(result).toEqual({
+      before: { courses: [], completed: ['brief'] },
+      plan: { courses: [], completed: ['brief', 'outline'] },
+      saved: true,
+    })
     expect(loadPlan()).toEqual(result.plan)
   })
 
@@ -179,7 +233,11 @@ describe('plan storage', () => {
     const first = await editStoredPlan(loadPlan, complete('brief'))
     const second = await editStoredPlan(() => first.plan, complete('outline'))
     expect(first.saved).toBe(false)
-    expect(second).toEqual({ plan: { courses: [], completed: ['brief', 'outline'] }, saved: false })
+    expect(second).toEqual({
+      before: { courses: [], completed: ['brief'] },
+      plan: { courses: [], completed: ['brief', 'outline'] },
+      saved: false,
+    })
     expect(loadPlan().completed).toEqual([])
 
     rejectWrites = false

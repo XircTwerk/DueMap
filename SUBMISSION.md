@@ -12,7 +12,9 @@ Two midterms fall on the same day. One is worth 20% of its course grade, the oth
 
 Paste a syllabus or upload a searchable PDF or text file for each course. DueMap pulls the assignments, quizzes, exams and projects it recognizes into one weekly plan. **Do this tonight** ranks unfinished work by urgency and grade weight. **Clash warnings** show the dates and course names for major deadlines that fall in the same week.
 
-When a syllabus changes, edit the due date or grade weight in the plan. DueMap updates priorities, clashes and calendar export from that correction. Checkmarks and edits save in the browser. Export dated items to an all-day `.ics` calendar, or filter by course before exporting.
+When a syllabus changes, edit the title, assessment type, due date or grade weight. Add a missing deadline or start a course by hand. DueMap updates priorities, clashes and calendar export from the plan and saves changes in the browser.
+
+Search titles and courses, filter by type and date, or hide finished work. Export the dated results to an all-day `.ics` calendar. Remove an outdated deadline, a course, or the sample courses, then undo the removal if needed.
 
 ## How it works
 
@@ -34,7 +36,7 @@ Vite, React, TypeScript, PDF.js, Vitest, ESLint, Vercel and the optional OpenAI 
 
 ## AI tools disclosure
 
-Built with AI coding assistants. The live sample uses deterministic extraction. Demo narration uses local text-to-speech.
+Built with AI coding assistants. The live sample uses deterministic extraction.
 
 ## Credit
 
