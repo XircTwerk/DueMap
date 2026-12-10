@@ -27,7 +27,7 @@ export default function PlanInsights({ items, weeks, completed, courseNames, tod
     <div className="plan-insights">
       <section className="insight insight--tonight" aria-labelledby="tonight-title">
         <h3 id="tonight-title">Do this tonight</h3>
-        <p>Ranked by due date and grade weight.</p>
+        <p>Due dates and grade weight set the order. Items without a weight use an estimate.</p>
         {tonight.length ? (
           <ol className="tonight-list">
             {tonight.map(({ item, daysUntil }) => (
@@ -64,7 +64,8 @@ export default function PlanInsights({ items, weeks, completed, courseNames, tod
                 <ul>
                   {clash.items.map((item) => (
                     <li key={item.id}>
-                      {item.title} · {courseNames.get(item.courseId)}{item.weight !== null && ` · ${item.weight}%`}
+                      {item.date && <time dateTime={item.date}>{monthDay.format(calendarDate(item.date))}</time>}
+                      <span>{item.title} · {courseNames.get(item.courseId)}{item.weight !== null && ` · ${item.weight}%`}</span>
                     </li>
                   ))}
                 </ul>
