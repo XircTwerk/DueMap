@@ -22,6 +22,8 @@ interface CalendarWeek {
 
 const storageKey = 'duemap.plan.v1'
 const deadlineKinds = new Set<unknown>(['assignment', 'exam', 'quiz', 'project'])
+type PlanEdit = (plan: PlanState) => PlanState
+let pendingEdits: PlanEdit[] = []
 
 export function groupByWeek(
   items: readonly Deadline[],
@@ -34,10 +36,11 @@ export function groupByWeek(
     if (!date) continue
 
     const monday = mondayOf(date)
+    const sunday = addCalendarDays(monday, 6)
     const start = calendarKey(monday)
     const week: CalendarWeek = weeks.get(start) ?? {
       start,
-      end: calendarKey(addCalendarDays(monday, 6)),
+      end: sunday.getUTCFullYear() > 9999 ? '9999-12-31' : calendarKey(sunday),
       items: [],
     }
     week.items.push(item)
@@ -64,7 +67,8 @@ function weekReferenceDate(item: Deadline, termStarts?: ReadonlyMap<string, stri
   if (!anchor) return null
 
   const date = addCalendarDays(anchor, (item.week - 1) * 7)
-  return Number.isFinite(date.getTime()) ? date : null
+  const year = date.getUTCFullYear()
+  return year >= 1 && year <= 9999 ? date : null
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -101,10 +105,12 @@ function isCourse(value: unknown): value is Course {
   )
 }
 
-export function loadPlan(): PlanState {
+function readStoredPlan(storage?: Storage): PlanState | null | undefined {
   try {
-    const stored = window.localStorage.getItem(storageKey)
-    const plan: unknown = stored === null ? null : JSON.parse(stored)
+    const stored = (storage ?? window.localStorage).getItem(storageKey)
+    if (stored === null) return undefined
+
+    const plan: unknown = JSON.parse(stored)
     if (isRecord(plan) && Array.isArray(plan.courses) && plan.courses.every(isCourse) && isStringList(plan.completed)) {
       return { courses: plan.courses, completed: plan.completed }
     }
@@ -112,7 +118,11 @@ export function loadPlan(): PlanState {
     // The browser may block access, or the stored plan may be unreadable.
   }
 
-  return { courses: [], completed: [] }
+  return null
+}
+
+export function loadPlan(): PlanState {
+  return readStoredPlan() ?? { courses: [], completed: [] }
 }
 
 export function savePlan(plan: PlanState): boolean {
@@ -122,4 +132,63 @@ export function savePlan(plan: PlanState): boolean {
   } catch {
     return false
   }
+}
+
+function replayPendingEdits(plan: PlanState): PlanState {
+  return pendingEdits.reduce((latest, edit) => edit(latest), plan)
+}
+
+/**
+ * Apply a pure edit to the latest plan. Unsaved edits can be replayed when
+ * storage is readable but temporarily rejects writes.
+ */
+export async function editStoredPlan(
+  getFallback: () => PlanState,
+  edit: PlanEdit,
+): Promise<{ plan: PlanState; saved: boolean }> {
+  function applyEdit() {
+    const stored = readStoredPlan()
+    const plan = edit(stored ? replayPendingEdits(stored) : getFallback())
+    const saved = savePlan(plan)
+    if (saved) pendingEdits = []
+    else pendingEdits.push(edit)
+    return { plan, saved }
+  }
+
+  let started = false
+  try {
+    const locks = window.navigator?.locks
+    if (locks) {
+      return await locks.request(storageKey, () => {
+        started = true
+        return applyEdit()
+      })
+    }
+  } catch (error) {
+    if (started) throw error
+    // Restricted environments can reject lock requests before running the edit.
+  }
+
+  return applyEdit()
+}
+
+export function subscribeToPlan(listener: (plan: PlanState) => void): () => void {
+  function onStorage(event: StorageEvent) {
+    if (event.key !== storageKey && event.key !== null) return
+
+    let storage: Storage
+    try {
+      storage = window.localStorage
+    } catch {
+      return
+    }
+    if (event.storageArea !== storage) return
+
+    // Read again because events can be delivered after a newer edit was saved.
+    const plan = readStoredPlan(storage)
+    if (plan !== null) listener(replayPendingEdits(plan ?? { courses: [], completed: [] }))
+  }
+
+  window.addEventListener('storage', onStorage)
+  return () => window.removeEventListener('storage', onStorage)
 }

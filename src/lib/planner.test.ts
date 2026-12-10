@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Deadline } from './parser'
-import { groupByWeek, loadPlan, savePlan } from './planner'
+import { editStoredPlan, groupByWeek, loadPlan, savePlan, subscribeToPlan } from './planner'
 import type { PlanState } from './planner'
 
 function deadline(id: string, date: string | null, courseId = 'studio', week: number | null = null): Deadline {
@@ -29,6 +29,16 @@ describe('groupByWeek', () => {
       { start: '2027-01-18', end: '2027-01-24', items: [dated, anchored] },
     ])
     expect(anchored.date).toBeNull()
+  })
+
+  it('clamps the final four-digit calendar week and excludes unsupported week offsets', () => {
+    const final = deadline('Final exam', '9999-12-31')
+    const followingWeek = deadline('Project review', null, 'studio', 2)
+    const anchors = new Map([['studio', '9999-12-31']])
+
+    expect(groupByWeek([final, followingWeek], anchors)).toEqual([
+      { start: '9999-12-27', end: '9999-12-31', items: [final] },
+    ])
   })
 })
 
@@ -73,5 +83,111 @@ describe('plan storage', () => {
 
     expect(loadPlan()).toEqual(emptyPlan)
     expect(savePlan(emptyPlan)).toBe(false)
+  })
+
+  it('serializes edits and uses the latest stored plan instead of stale tab snapshots', async () => {
+    let stored: string | null = JSON.stringify({ courses: [], completed: [] })
+    let idle: Promise<unknown> = Promise.resolve()
+    const request = vi.fn((_name: string, apply: () => unknown) => {
+      idle = idle.then(apply)
+      return idle
+    })
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: () => stored,
+        setItem: (_key: string, value: string) => { stored = value },
+      },
+      navigator: { locks: { request } },
+    })
+    const stale = () => ({ courses: [], completed: ['stale'] })
+    const complete = (id: string) => (plan: PlanState) => ({ ...plan, completed: [...plan.completed, id] })
+
+    const results = await Promise.all([
+      editStoredPlan(stale, complete('brief')),
+      editStoredPlan(stale, complete('outline')),
+    ])
+
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(results.map(({ saved }) => saved)).toEqual([true, true])
+    expect(loadPlan().completed).toEqual(['brief', 'outline'])
+  })
+
+  it('uses the in-memory edit when storage is invalid and Web Locks are rejected', async () => {
+    let stored = '{broken'
+    const request = vi.fn().mockRejectedValue(new Error('Lock access denied'))
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: () => stored,
+        setItem: (_key: string, value: string) => { stored = value },
+      },
+      navigator: { locks: { request } },
+    })
+
+    const result = await editStoredPlan(
+      () => ({ courses: [], completed: ['brief'] }),
+      (plan) => ({ ...plan, completed: [...plan.completed, 'outline'] }),
+    )
+
+    expect(request).toHaveBeenCalledOnce()
+    expect(result).toEqual({ plan: { courses: [], completed: ['brief', 'outline'] }, saved: true })
+    expect(loadPlan()).toEqual(result.plan)
+  })
+
+  it('keeps checkoffs when storage reads work but writes temporarily fail', async () => {
+    let stored = JSON.stringify({ courses: [], completed: [] })
+    let rejectWrites = true
+    vi.stubGlobal('window', {
+      localStorage: {
+        getItem: () => stored,
+        setItem: (_key: string, value: string) => {
+          if (rejectWrites) throw new Error('Storage quota exceeded')
+          stored = value
+        },
+      },
+    })
+    const complete = (id: string) => (plan: PlanState) => ({ ...plan, completed: [...plan.completed, id] })
+
+    const first = await editStoredPlan(loadPlan, complete('brief'))
+    const second = await editStoredPlan(() => first.plan, complete('outline'))
+    expect(first.saved).toBe(false)
+    expect(second).toEqual({ plan: { courses: [], completed: ['brief', 'outline'] }, saved: false })
+    expect(loadPlan().completed).toEqual([])
+
+    rejectWrites = false
+    stored = JSON.stringify({ courses: [], completed: ['review'] })
+    const restored = await editStoredPlan(() => second.plan, complete('notes'))
+    expect(restored.saved).toBe(true)
+    expect(loadPlan().completed).toEqual(['review', 'brief', 'outline', 'notes'])
+  })
+
+  it('reads the current snapshot on storage events and stops listening when unsubscribed', () => {
+    const latest = { courses: [], completed: ['brief', 'outline'] }
+    let stored: string | null = JSON.stringify(latest)
+    const localStorage = { getItem: () => stored }
+    const events = Object.assign(new EventTarget(), { localStorage })
+    vi.stubGlobal('window', events)
+    const listener = vi.fn()
+    const unsubscribe = subscribeToPlan(listener)
+    const trigger = (key: string | null, storageArea = localStorage) => events.dispatchEvent(Object.assign(
+      new Event('storage'),
+      { key, storageArea, newValue: JSON.stringify({ courses: [], completed: ['brief'] }) },
+    ))
+
+    trigger('unrelated')
+    trigger('duemap.plan.v1', { getItem: () => null })
+    expect(listener).not.toHaveBeenCalled()
+    trigger('duemap.plan.v1')
+    expect(listener).toHaveBeenLastCalledWith(latest)
+
+    stored = '{broken'
+    trigger('duemap.plan.v1')
+    expect(listener).toHaveBeenCalledTimes(1)
+    stored = null
+    trigger(null)
+    expect(listener).toHaveBeenLastCalledWith({ courses: [], completed: [] })
+
+    unsubscribe()
+    trigger('duemap.plan.v1')
+    expect(listener).toHaveBeenCalledTimes(2)
   })
 })

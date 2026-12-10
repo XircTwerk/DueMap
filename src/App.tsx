@@ -11,10 +11,11 @@ import {
   SAMPLE_COURSES,
   SAMPLE_TERM_START,
 } from './lib/import-syllabus'
+import { mergeDeadlines } from './lib/merge-deadlines'
 import { checkAiAvailability, extractWithAi } from './lib/optional-ai'
 import { parseSyllabus } from './lib/parser'
 import type { Deadline } from './lib/parser'
-import { groupByWeek, loadPlan, savePlan } from './lib/planner'
+import { editStoredPlan, groupByWeek, loadPlan, subscribeToPlan } from './lib/planner'
 import type { Course, PlanState } from './lib/planner'
 
 const kindLabels = { assignment: 'Assignment', exam: 'Exam', quiz: 'Quiz', project: 'Project' }
@@ -37,6 +38,18 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback
 }
 
+function withCompletionIntents(plan: PlanState, intents: ReadonlyMap<string, { checked: boolean }>): PlanState {
+  if (!intents.size) return plan
+
+  const completed = new Set(plan.completed)
+  for (const [id, { checked }] of intents) {
+    if (!plan.courses.some((course) => course.items.some((item) => item.id === id))) continue
+    if (checked) completed.add(id)
+    else completed.delete(id)
+  }
+  return { ...plan, completed: [...completed] }
+}
+
 function CourseDot({ index }: { index: number }) {
   return <span aria-hidden="true" className={`course-dot course-dot--${index % 5}`} />
 }
@@ -54,7 +67,7 @@ function DeadlineRow({
   courseIndex: number
   anchorId: string
   completed: boolean
-  onToggle: () => void
+  onToggle: (checked: boolean) => void
 }) {
   const date = item.date ? calendarDate(item.date) : null
 
@@ -74,7 +87,7 @@ function DeadlineRow({
         <input
           type="checkbox"
           checked={completed}
-          onChange={onToggle}
+          onChange={(event) => onToggle(event.currentTarget.checked)}
           aria-label={`${item.title}, ${course.name}${date ? `, ${monthDay.format(date)}` : ''}`}
         />
         <span className="deadline-detail">
@@ -93,6 +106,7 @@ function DeadlineRow({
 export default function App() {
   const [plan, setPlan] = useState(loadPlan)
   const currentPlan = useRef(plan)
+  const pendingChecks = useRef(new Map<string, { checked: boolean }>())
   const [activeCourse, setActiveCourse] = useState<string | null>(null)
   const [importOpen, setImportOpen] = useState(plan.courses.length === 0)
   const [courseName, setCourseName] = useState('')
@@ -144,14 +158,21 @@ export default function App() {
     return () => controller.abort()
   }, [importOpen])
 
+  useEffect(() => subscribeToPlan((latest) => {
+    currentPlan.current = latest
+    setPlan(withCompletionIntents(latest, pendingChecks.current))
+    setActiveCourse((selected) => latest.courses.some((course) => course.id === selected) ? selected : null)
+  }), [])
+
   function deadlineId(id: string) {
     return `deadline-${itemIndices.get(id)}`
   }
 
-  function updatePlan(next: PlanState) {
-    currentPlan.current = next
-    setPlan(next)
-    setStorageError(!savePlan(next))
+  async function updatePlan(edit: (latest: PlanState) => PlanState) {
+    const { plan: updated, saved } = await editStoredPlan(() => currentPlan.current, edit)
+    currentPlan.current = updated
+    setPlan(withCompletionIntents(updated, pendingChecks.current))
+    setStorageError(!saved)
   }
 
   function showImport() {
@@ -175,13 +196,15 @@ export default function App() {
         if (!course.items.length) throw new Error('The sample could not be read. Please try again.')
         return course
       }))
-      const latest = currentPlan.current
-      const existingIds = new Set(latest.courses.map((course) => course.id))
-      const existingSample = latest.courses.find((course) => course.id.startsWith('sample:'))
-      const firstMonday = existingSample?.termStart || calendarKey(mondayOf(calendarDate(localCalendarDay())))
-      const additions = courses.filter((course) => !existingIds.has(course.id))
-        .map((course) => shiftSample(course, firstMonday))
-      updatePlan({ ...latest, courses: [...latest.courses, ...additions] })
+      const currentMonday = calendarKey(mondayOf(calendarDate(localCalendarDay())))
+      await updatePlan((latest) => {
+        const existingIds = new Set(latest.courses.map((course) => course.id))
+        const existingSample = latest.courses.find((course) => course.id.startsWith('sample:'))
+        const firstMonday = existingSample?.termStart || currentMonday
+        const additions = courses.filter((course) => !existingIds.has(course.id))
+          .map((course) => shiftSample(course, firstMonday))
+        return { ...latest, courses: [...latest.courses, ...additions] }
+      })
       setActiveCourse(null)
       if (!source.trim() && !courseName.trim()) setImportOpen(false)
       setAnnouncement('Sample plan loaded with three courses.')
@@ -234,8 +257,8 @@ export default function App() {
       if (inferred) {
         course = {
           ...course,
-          items: inferred.map((item, index) => ({ ...item, id: `${id}:ai:${index}`, courseId: id })),
-          warnings: ['AI helped extract this syllabus. Verify the suggested deadlines against the source.'],
+          items: mergeDeadlines(course.items, inferred, id, course.termStart),
+          warnings: ['AI helped review this syllabus. Verify suggested deadlines against the source.'],
         }
       }
     }
@@ -244,8 +267,7 @@ export default function App() {
       return
     }
 
-    const latest = currentPlan.current
-    updatePlan({ ...latest, courses: [...latest.courses, course] })
+    await updatePlan((latest) => ({ ...latest, courses: [...latest.courses, course] }))
     setActiveCourse(null)
     setCourseName('')
     setTermStart('')
@@ -272,23 +294,30 @@ export default function App() {
     setExportNotice(`Exported ${count} dated ${count === 1 ? 'item' : 'items'} from this view.`)
   }
 
-  function toggleItem(id: string) {
-    const latest = currentPlan.current
-    const next = new Set(latest.completed)
-    if (next.has(id)) next.delete(id)
-    else next.add(id)
-    updatePlan({ ...latest, completed: [...next] })
+  function setItemCompletion(id: string, checked: boolean) {
+    const intent = { checked }
+    const edit = new Map([[id, intent]])
+    pendingChecks.current.set(id, intent)
+    setPlan(withCompletionIntents(currentPlan.current, pendingChecks.current))
+
+    void updatePlan((latest) => withCompletionIntents(latest, edit)).finally(() => {
+      if (pendingChecks.current.get(id) === intent) {
+        pendingChecks.current.delete(id)
+        setPlan(withCompletionIntents(currentPlan.current, pendingChecks.current))
+      }
+    })
   }
 
-  function removeCourse(course: Course) {
+  async function removeCourse(course: Course) {
     if (!window.confirm(`Remove ${course.name} and its progress?`)) return
 
-    const latest = currentPlan.current
-    const courses = latest.courses.filter(({ id }) => id !== course.id)
-    const removedIds = new Set(course.items.map(({ id }) => id))
-    updatePlan({ courses, completed: latest.completed.filter((id) => !removedIds.has(id)) })
+    await updatePlan((latest) => {
+      const courses = latest.courses.filter(({ id }) => id !== course.id)
+      const removedIds = new Set(course.items.map(({ id }) => id))
+      return { courses, completed: latest.completed.filter((id) => !removedIds.has(id)) }
+    })
     setActiveCourse(null)
-    if (!courses.length) setImportOpen(true)
+    if (!currentPlan.current.courses.length) setImportOpen(true)
     setAnnouncement(`${course.name} removed.`)
     requestAnimationFrame(() => planHeading.current?.focus())
   }
@@ -304,7 +333,7 @@ export default function App() {
         courseIndex={courseIndexes.get(course.id) ?? 0}
         anchorId={deadlineId(item.id)}
         completed={completed.has(item.id)}
-        onToggle={() => toggleItem(item.id)}
+        onToggle={(checked) => setItemCompletion(item.id, checked)}
       />
     )
   }
@@ -470,7 +499,7 @@ export default function App() {
                   {activeCourse && courseById.has(activeCourse) && (
                     <button className="quiet-button remove-button" type="button" onClick={() => {
                       const course = courseById.get(activeCourse)
-                      if (course) removeCourse(course)
+                      if (course) void removeCourse(course)
                     }}>Remove course</button>
                   )}
                 </div>
