@@ -34,3 +34,4 @@
 - [x] Write `SUBMISSION.md` for the GenHacks Devpost entry.
 - [x] Write `VIDEO_SCRIPT.md` for a 2–3 minute demo.
 - [x] Add deadline corrections, verify the responsive planner, and test four additional fictional schedules.
+- [x] Add undoable removal for deadlines, courses and sample data, plus a completed-items filter.

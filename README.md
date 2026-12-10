@@ -7,7 +7,8 @@ DueMap turns class syllabi into one weekly plan. Paste a syllabus or upload a pl
 1. Select **Try a sample** to load 21 deadlines from three fictional courses. The demo starts in the week you load it.
 2. Open an item from **Do this tonight** and check it off. Reload the page to see the saved checkmark.
 3. Open the fourth sample week from **Clash warnings** for the two same-day midterms and the paper due the following day. Edit the paper’s date to see the clash update.
-4. Select **Export calendar** to download the dated items in the current view, or pick **All courses** first for the full plan.
+4. Use **Hide completed** to focus on unfinished work. Use **Remove sample** to clear the demo courses when you’re ready to import your own.
+5. Select **Export calendar** to download the dated items in the current view. Select **All courses** and show completed work to export the full plan.
 
 [Open the live demo](https://duemap.vercel.app).
 
@@ -37,6 +38,7 @@ The production build goes to `dist/`. For Vercel, import the repository as a Vit
 - The tonight list balances calendar urgency and grade weight. Every ten grade points can move an item about one day up the ranking, capped at four days. It estimates size from item type when weight is missing.
 - A clash requires at least two unfinished major items in a current or upcoming week. A known weight of 20% or more counts as major. An exam or project with no listed weight also counts. Calendar export uses all-day entries for exact dates.
 - Extracted items, corrections and checkmarks are saved in localStorage and sync between open tabs on the same browser. Pasted text stays in browser memory while you edit. DueMap needs no account, database or API key.
+- Remove a deadline in its editor, or select a course and choose **Remove course**. **Undo** restores the most recent removal and its completion state before you reload or make another removal.
 - Per syllabus, uploads accept up to 10 MB, 100 PDF pages and 250,000 text characters. Use a searchable PDF or paste the text for a scan. For ambiguous slash dates the parser reads month/day. Use an ISO date such as `2027-01-15` to be explicit.
 
 ## Optional AI extraction
@@ -49,7 +51,7 @@ The function accepts up to 20,000 text characters and 128 KiB per request. Each 
 
 The [fictional fixture tests](src/lib/extraction-fixtures.test.ts) transcribe 19 expected deadline records across four schedules, separate from the public samples. The tests compare the full set of titles, dates and weights, including two items where the exact date should stay blank. Run them with `npm test -- src/lib/extraction-fixtures.test.ts`. These fixtures measure the checked cases only.
 
-See [ROADMAP.md](ROADMAP.md), the [Devpost copy](SUBMISSION.md), and the [2:30 demo script](VIDEO_SCRIPT.md).
+See [ROADMAP.md](ROADMAP.md), the [Devpost copy](SUBMISSION.md), and the [2:20 demo script](VIDEO_SCRIPT.md).
 
 ## AI tools disclosure
 

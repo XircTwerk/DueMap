@@ -14,6 +14,8 @@ Paste a syllabus or upload a searchable PDF or text file for each course. DueMap
 
 When a syllabus changes, edit the due date or grade weight in the plan. DueMap updates priorities, clashes and calendar export from that correction. Checkmarks and edits save in the browser. Export dated items to an all-day `.ics` calendar, or filter by course before exporting.
 
+Hide finished work to focus on what remains. Remove an outdated deadline, a course, or the sample courses, then undo the removal if needed.
+
 ## How it works
 
 A deterministic TypeScript parser runs in the browser. It reads dates, course weeks, assessment keywords and grade percentages. The term start helps place dates without a year and deadlines that only list a course week. When DueMap knows the week but has no exact date, the item stays visible and can be dated later. PDF.js reads selectable text from uploads.
@@ -34,7 +36,7 @@ Vite, React, TypeScript, PDF.js, Vitest, ESLint, Vercel and the optional OpenAI 
 
 ## AI tools disclosure
 
-Built with AI coding assistants. The live sample uses deterministic extraction. Demo narration uses local text-to-speech.
+Built with AI coding assistants. The live sample uses deterministic extraction.
 
 ## Credit
 

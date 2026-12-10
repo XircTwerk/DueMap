@@ -16,6 +16,61 @@ export interface PlanState {
 
 export type DeadlineChanges = Partial<Pick<Deadline, 'date' | 'weight'>>
 
+export type PlanRemoval = { courseIds: ReadonlySet<string> } | { courseId: string; deadlineId: string }
+
+export function removePlanEntries(plan: PlanState, removal: PlanRemoval): PlanState {
+  if ('courseIds' in removal) {
+    const removed = plan.courses.filter(({ id }) => removal.courseIds.has(id))
+    if (!removed.length) return plan
+    const removedIds = new Set(removed.flatMap((course) => course.items.map(({ id }) => id)))
+    return {
+      courses: plan.courses.filter(({ id }) => !removal.courseIds.has(id)),
+      completed: plan.completed.filter((id) => !removedIds.has(id)),
+    }
+  }
+
+  const course = plan.courses.find(({ id }) => id === removal.courseId)
+  if (!course?.items.some(({ id }) => id === removal.deadlineId)) return plan
+  return {
+    courses: plan.courses.map((entry) => entry === course
+      ? { ...course, items: course.items.filter(({ id }) => id !== removal.deadlineId) }
+      : entry),
+    completed: plan.completed.filter((id) => id !== removal.deadlineId),
+  }
+}
+
+export function restorePlanEntries(plan: PlanState, before: PlanState, removal: PlanRemoval): PlanState {
+  const courses = [...plan.courses]
+  const restored = new Set<string>()
+  if ('courseIds' in removal) {
+    before.courses.forEach((course, index) => {
+      if (!removal.courseIds.has(course.id) || courses.some(({ id }) => id === course.id)) return
+      courses.splice(index, 0, course)
+      for (const item of course.items) restored.add(item.id)
+    })
+  } else {
+    const original = before.courses.find(({ id }) => id === removal.courseId)
+    const currentIndex = courses.findIndex(({ id }) => id === removal.courseId)
+    const originalIndex = original?.items.findIndex(({ id }) => id === removal.deadlineId) ?? -1
+    const item = original?.items[originalIndex]
+    if (!item || currentIndex === -1) return plan
+    const course = courses[currentIndex]
+    if (course.items.some(({ id }) => id === item.id)) return plan
+    const items = [...course.items]
+    items.splice(originalIndex, 0, item)
+    courses[currentIndex] = { ...course, items }
+    restored.add(item.id)
+  }
+
+  if (courses.length === plan.courses.length && !restored.size) return plan
+
+  const completed = new Set(plan.completed)
+  for (const id of before.completed) {
+    if (restored.has(id)) completed.add(id)
+  }
+  return { courses, completed: [...completed] }
+}
+
 export function reviseDeadline(plan: PlanState, item: Deadline, changes: DeadlineChanges): PlanState {
   return {
     ...plan,
@@ -168,14 +223,15 @@ function replayPendingEdits(plan: PlanState): PlanState {
 export async function editStoredPlan(
   getFallback: () => PlanState,
   edit: PlanEdit,
-): Promise<{ plan: PlanState; saved: boolean }> {
+): Promise<{ before: PlanState; plan: PlanState; saved: boolean }> {
   function applyEdit() {
     const stored = readStoredPlan()
-    const plan = edit(stored ? replayPendingEdits(stored) : getFallback())
+    const before = stored ? replayPendingEdits(stored) : getFallback()
+    const plan = edit(before)
     const saved = savePlan(plan)
     if (saved) pendingEdits = []
     else pendingEdits.push(edit)
-    return { plan, saved }
+    return { before, plan, saved }
   }
 
   let started = false
