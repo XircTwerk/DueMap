@@ -1,0 +1,35 @@
+# DueMap roadmap
+
+**Current milestone** M2 · Priorities, clashes and calendar
+
+## M0 · Scaffold and deploy
+
+- [x] Set up Vite, React and TypeScript with lint, test and build scripts.
+- [x] Configure Vercel to serve the static build from `dist/` without environment variables.
+- [x] Deploy to Vercel and verify the hosted app.
+
+## M1 · Parser and weekly plan
+
+- [x] Parse dates, course weeks, deadline keywords and grade weights locally.
+- [x] Import pasted text, plain-text files and searchable PDFs for multiple courses.
+- [x] Add three fictional sample syllabi and a one-click demo.
+- [x] Show a unified weekly plan with course filters and locally saved completion.
+- [x] Pass parser tests, lint, production build and browser smoke checks.
+
+## M2 · Priorities, clashes and calendar
+
+- [ ] Rank a “Do this tonight” list by urgency and size.
+- [ ] Warn when several high-impact items land in the same week.
+- [ ] Export dated items to an `.ics` calendar file.
+
+## M3 · Optional AI mode
+
+- [ ] Add a server-side Vercel function that reads `OPENAI_API_KEY` only from the server environment.
+- [ ] Enforce rate limits and an input size cap.
+- [ ] Use the deterministic parser silently when the key is missing.
+
+## M4 · Polish and submission
+
+- [ ] Polish the mobile experience and demo walkthrough.
+- [ ] Write `SUBMISSION.md` for the GenHacks Devpost entry.
+- [ ] Write `VIDEO_SCRIPT.md` for a 2–3 minute demo.
